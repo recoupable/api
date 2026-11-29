@@ -1,20 +1,22 @@
-"""Wire examples for the dedicated tool over Recoup's authorized skill catalog."""
+"""Guide reads through the same search tool that returns workflow previews."""
 
 
 def skill_cases():
     read = {"skill": "release-guide"}
-    page = {"query": "release", "offset": 25}
+    guide = {"skill": "release-guide", "file": "SKILL.md"}
     for reason, request in [
-        ("list", {}), ("topic", {"query": "release"}), ("next page", page),
-        ("offset only", {"offset": 25}), ("instructions", read),
+        ("list", {}), ("topic", {"query": "release"}), ("next page", {"cursor": "next"}),
+        ("instructions", read),
         ("supporting text", {**read, "file": "references/guide.md"}),
         ("supporting binary", {**read, "file": "assets/template.pdf"}),
         ("longest name", {"skill": "a" * 64}),
     ]:
-        yield "skills", "input", True, reason, request
+        yield "search", "input", True, reason, request
     for reason, request in [
         ("relative file without skill", {"file": "SKILL.md"}),
-        ("query with selected skill", {**page, **read}),
+        ("query with selected skill", {"query": "release", **read}),
+        ("exact id with selected skill", {"id": "release-guide", **read}),
+        ("cursor with selected skill", {"cursor": "next", **read}),
         ("offset with selected skill", {"offset": 0, **read}),
         ("empty name", {"skill": ""}), ("invalid name", {"skill": "unknown/../name"}),
         ("long name", {"skill": "a" * 65}), ("long query", {"query": "q" * 201}),
@@ -24,4 +26,15 @@ def skill_cases():
         ("caller selects account", {**read, "accountId": "other"}),
         ("caller supplies resource URI", {"uri": "skill://release-guide/SKILL.md"}),
     ]:
-        yield "skills", "input", False, reason, request
+        yield "search", "input", False, reason, request
+    response = {"revision": "v1", "guide": guide}
+    yield "search", "output", True, "structured guide result", response
+    for label, invalid in [
+        ("guide result lacks revision", {"guide": guide}),
+        ("guide metadata lacks file", {**response, "guide": read}),
+        ("guide metadata contains body", {**response, "guide": {**guide, "text": "contents"}}),
+        ("guide result has discovery items", {**response, "items": []}),
+        ("guide result has next cursor", {**response, "nextCursor": "secret"}),
+        ("guide result has no discriminator", {"revision": "v1"}),
+    ]:
+        yield "search", "output", False, label, invalid

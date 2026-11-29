@@ -3,7 +3,7 @@
 Requires jsonschema and tiktoken (reference versions 4.26.0 and 0.14.0).
 Preload tiktoken's official o200k_base vocabulary. For a custom cache, set
 TIKTOKEN_CACHE_DIR to its directory before running this script. No credentials
-or Recoup server are needed.
+or live Recoup server are needed.
 """
 
 import hashlib
@@ -19,10 +19,10 @@ from jsonschema import Draft202012Validator
 from referencing import Registry
 
 from mcp_code_mode_cases import act_cases, refusal_cases
+from mcp_code_mode_discovery_checks import discovery_checks
 from mcp_code_mode_recovery import recovery_cases, valid_recovery
 from mcp_code_mode_resume_cases import resume_cases
 from mcp_code_mode_validation import valid_preadmission_refusal, verify_profile
-
 
 MANIFEST = Path(__file__).with_name("mcp-code-mode-tools.json")
 TOKEN_LIMIT = 1_500
@@ -44,19 +44,17 @@ def cached_encoding():
 
 def main():
     fixture = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    search, execute, skills, commit = fixture["tools"]
+    search, execute = fixture["tools"]
     read_execute = {**execute, **fixture["readOnlyExecute"]}
-    account_execute = {**execute, **fixture["accountExecute"]}
     profiles = [
-        ("Read only", [search, read_execute, skills], False, False),
-        ("Account action", [search, account_execute, skills], True, False),
-        ("Account action with optional commit shortcut", [search, execute, skills, commit], True, True),
+        ("Read only", [search, read_execute], False),
+        ("Account action", [search, execute], True),
     ]
     encoding = cached_encoding()
     print(f"tiktoken {version('tiktoken')}, {encoding.name}")
     failures = []
-    for profile, tools, action_capable, has_commit in profiles:
-        schemas, cases, mismatches = verify_profile(tools, action_capable, has_commit)
+    for profile, tools, action_capable in profiles:
+        schemas, cases, mismatches = verify_profile(tools, action_capable)
         failures.extend(f"{profile}: {message}" for message in mismatches)
         wire = json.dumps({"tools": tools}, ensure_ascii=False, separators=(",", ":"))
         tokens = len(encoding.encode_ordinary(wire))
@@ -79,11 +77,14 @@ def main():
         if accepted != valid:
             failures.append(f"Broker recovery ({label}): expected {'valid' if valid else 'invalid'}")
     print(f"Broker recovery: {len(recoveries)} cases (conditional status projection)")
-    continuations = list(resume_cases())
-    for label, actual, expected in continuations:
-        if actual != expected:
-            failures.append(f"Simulated API continuation ({label}): {actual!r} differs from {expected!r}")
-    print(f"API approval continuation: {len(continuations)} simulated cases")
+    search_output = Draft202012Validator(search["outputSchema"], registry=Registry())
+    for family, examples in [("API approval continuation", resume_cases()),
+                             ("Scoped search and guide reads", discovery_checks(search_output))]:
+        simulated = list(examples)
+        for label, actual, expected in simulated:
+            if actual != expected:
+                failures.append(f"{family} ({label}): {actual!r} differs from {expected!r}")
+        print(f"{family}: {len(simulated)} simulated cases")
     refusals = list(refusal_cases())
     for valid, label, envelope in refusals:
         if valid_preadmission_refusal(envelope) != valid:

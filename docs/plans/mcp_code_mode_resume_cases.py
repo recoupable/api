@@ -29,15 +29,13 @@ def resume_cases():
         ("lookup by key and run ID only observes", ["status", "status"], ["observed"] * 2, [], 0),
         ("one exact step claimed by a retried resume",
          ["resume", "resume"], ["continued", "continued"], [saved], 1),
-        ("compatibility completion first and resume after",
-         ["commit", "resume"], ["step_settled", "continued"], [saved], 1),
-        ("resume wins the shared claim and commit follows",
-         ["resume", "commit"], ["continued", "step_settled"], [saved], 1),
+        ("status between two resumes observes the settled effect",
+         ["resume", "status", "resume"], ["continued", "observed", "continued"], [saved], 1),
     ]:
         step = SavedStep(saved)
         outcomes = [step.continue_with(method) for method in methods]
         yield label, (outcomes, step.calls, step.continuations), (states, calls, continuations)
 
     step = SavedStep(saved, completion_acknowledged=False)
-    outcomes = [step.continue_with(method) for method in ("resume", "commit", "resume")]
+    outcomes = [step.continue_with(method) for method in ("resume", "resume", "resume")]
     yield "uncertain dispatch remains single", (outcomes, step.calls), (["unknown_outcome"] * 3, [saved])

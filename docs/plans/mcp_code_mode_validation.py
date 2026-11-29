@@ -18,15 +18,15 @@ def trusted_approval_link(payload, receipt_run_id):
     return payload["approvalUrl"] == expected
 
 
-def verify_profile(tools, action_capable, has_commit):
-    expected_names = ["search", "execute", "skills"] + (["commit"] if has_commit else [])
+def verify_profile(tools, action_capable):
+    expected_names = ["search", "execute"]
     if [tool["name"] for tool in tools] != expected_names:
         raise ValueError(f"Expected descriptors in order {expected_names}.")
     failures = []
     validators = {}
     for tool in tools:
         name = tool["name"]
-        effectful = name == "commit" or (name == "execute" and action_capable)
+        effectful = name == "execute" and action_capable
         expected_hints = {
             "readOnlyHint": not effectful,
             "destructiveHint": effectful,
@@ -34,18 +34,14 @@ def verify_profile(tools, action_capable, has_commit):
         }
         if tool["annotations"] != expected_hints:
             failures.append(f"{name} annotations differ from the fixture's admitted effects.")
-        if name == "execute" and ("intent" in tool["outputSchema"]["properties"]) != has_commit:
-            failures.append("Only the approval-completion profile may advertise a sealed intent.")
         for direction in ("input", "output"):
-            if name == "skills" and direction == "output" and "outputSchema" not in tool:
-                continue  # Native MCP text and resource content blocks use no structuredContent.
             schema = tool[f"{direction}Schema"]
             Draft202012Validator.check_schema(schema)
             validators[name, direction] = Draft202012Validator(schema, registry=Registry())
-    cases = list(contract_cases(action_capable, has_commit))
+    cases = list(contract_cases(action_capable))
     for name, direction, valid, label, payload in cases:
         accepted = validators[name, direction].is_valid(payload)
-        if direction == "output" and name in {"execute", "commit"}:
+        if direction == "output" and name == "execute":
             accepted = accepted and trusted_approval_link(payload, receipt_run_id="run-1")
         if accepted != valid:
             failures.append(f"{name} {direction} ({label}): expected {'valid' if valid else 'invalid'}")

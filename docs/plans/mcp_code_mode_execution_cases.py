@@ -47,52 +47,38 @@ def execute_cases(action_capable):
         yield "execute", "output", not action_capable, f"{state} without durable run ID", result
 
 
-def status_cases(action_capable, has_commit):
+def status_cases(action_capable):
     receipt = {"runId": "run-1"}
-    output = {"traceId": "trace-1", "truncated": False}
+    base = {"traceId": "trace-1", "truncated": False}
     error = {"code": "outcome_uncertain", "retry": "reconcile"}
-    for tool in (("execute", "commit") if has_commit else ("execute",)):
-        base = output if tool == "execute" else {"traceId": "trace-1"}
-        approval = {**base, **receipt, "state": "approval_required"}
-        exact_intent = {"intent": "sealed_intent"} if tool == "execute" and has_commit else {}
-        link = "https://app.recoupable.dev/mcp/approvals/run-1"
-        yield tool, "output", action_capable, "approval link", {**approval, "approvalUrl": link, **exact_intent}
-        yield tool, "output", False, "approval link after success", {
-            **base, **receipt, "state": "succeeded", "approvalUrl": link
-        }
-        if tool == "execute":
-            yield tool, "output", action_capable and not has_commit, "approval without sealed intent", {
-                **approval, "approvalUrl": link
-            }
-            yield tool, "output", has_commit, "optional approved-effect completion", {
-                **approval, "approvalUrl": link, "intent": "sealed_intent"
-            }
-        if tool == "execute":
-            yield tool, "output", False, "sealed intent on unpaused run", {
-                **base, **receipt, "state": "running", "intent": "sealed_intent"
-            }
-            yield tool, "output", False, "invalid sealed token on pause", {
-                **approval, "approvalUrl": link, "intent": "malformed token!"
-            }
-        for bad_url in (
-            "https://elsewhere.example/mcp/approvals/run-1",
-            "http://app.recoupable.dev/mcp/approvals/run-1",
-            "https://app.recoupable.dev/mcp/approvals/run-2",
-            "https://app.recoupable.dev/mcp/approvals/run-1?next=https://elsewhere.example",
-        ):
-            yield tool, "output", False, "untrusted approval destination", {**approval, **exact_intent, "approvalUrl": bad_url}
-        yield tool, "output", False, "foreign receipt and matching URL", {
-            **approval, **exact_intent, "runId": "run-2", "approvalUrl": "https://app.recoupable.dev/mcp/approvals/run-2"
-        }
-        yield tool, "output", False, "missing approval link", approval
-        for state in ("accepted", "running", "unknown_outcome"):
-            status = {**base, "state": state}
-            if state == "unknown_outcome":
-                status["error"] = error
-            yield tool, "output", action_capable or state != "unknown_outcome", state, {**status, **receipt}
-            yield tool, "output", False, f"{state} missing run ID", status
-        for state in ("denied", "expired", "failed", "unknown_outcome"):
-            status = {**base, **receipt, "state": state}
-            yield tool, "output", action_capable or state == "failed", f"{state} with error", {**status, "error": error}
-            yield tool, "output", False, f"{state} missing error", status
-            yield tool, "output", False, f"{state} missing guidance", {**status, "error": {"code": "failed"}}
+    approval = {**base, **receipt, "state": "approval_required"}
+    link = "https://app.recoupable.dev/mcp/approvals/run-1"
+    yield "execute", "output", action_capable, "API approval link", {**approval, "approvalUrl": link}
+    yield "execute", "output", False, "approval step state is internal", {
+        **approval, "approvalUrl": link, "intent": "step-1"
+    }
+    yield "execute", "output", False, "approval link after success", {
+        **base, **receipt, "state": "succeeded", "approvalUrl": link
+    }
+    for bad_url in (
+        "https://elsewhere.example/mcp/approvals/run-1",
+        "http://app.recoupable.dev/mcp/approvals/run-1",
+        "https://app.recoupable.dev/mcp/approvals/run-2",
+        "https://app.recoupable.dev/mcp/approvals/run-1?next=https://elsewhere.example",
+    ):
+        yield "execute", "output", False, "untrusted approval destination", {**approval, "approvalUrl": bad_url}
+    yield "execute", "output", False, "foreign receipt and matching URL", {
+        **approval, "runId": "run-2", "approvalUrl": "https://app.recoupable.dev/mcp/approvals/run-2"
+    }
+    yield "execute", "output", False, "missing approval link", approval
+    for state in ("accepted", "running", "unknown_outcome"):
+        status = {**base, "state": state}
+        if state == "unknown_outcome":
+            status["error"] = error
+        yield "execute", "output", action_capable or state != "unknown_outcome", state, {**status, **receipt}
+        yield "execute", "output", False, f"{state} missing run ID", status
+    for state in ("denied", "expired", "failed", "unknown_outcome"):
+        status = {**base, **receipt, "state": state}
+        yield "execute", "output", action_capable or state == "failed", f"{state} with error", {**status, "error": error}
+        yield "execute", "output", False, f"{state} missing error", status
+        yield "execute", "output", False, f"{state} missing guidance", {**status, "error": {"code": "failed"}}

@@ -2,8 +2,8 @@
   "tools": [
     {
       "name": "search",
-      "title": "Find Recoup operations",
-      "description": "Find available operations by query, request a contract by exact ID, or continue with a cursor.",
+      "title": "Find Recoup operations and skills",
+      "description": "Find permitted operations and workflow guides by topic or exact ID. Use {} to list guides, cursor to page, or skill and optional file to read a guide or supporting file.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -21,24 +21,35 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256
+          },
+          "skill": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,64}$"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           }
         },
         "additionalProperties": false,
         "oneOf": [
           {
-            "required": [
-              "query"
-            ]
+            "maxProperties": 1,
+            "properties": {
+              "skill": false,
+              "file": false
+            }
           },
           {
             "required": [
-              "id"
-            ]
-          },
-          {
-            "required": [
-              "cursor"
-            ]
+              "skill"
+            ],
+            "properties": {
+              "query": false,
+              "id": false,
+              "cursor": false
+            }
           }
         ]
       },
@@ -74,28 +85,82 @@
                 },
                 "detail": {
                   "type": "object",
-                  "description": "Requested contract or example, validated against its section schema and byte cap."
+                  "description": "Requested operation contract or example."
+                },
+                "skill": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{1,64}$"
                 }
               },
               "required": [
-                "id",
-                "summary",
-                "effect"
+                "summary"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "if": {
+                "required": [
+                  "skill"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "id": false,
+                  "effect": false,
+                  "detail": false
+                }
+              },
+              "else": {
+                "required": [
+                  "id",
+                  "effect"
+                ]
+              }
             }
           },
           "nextCursor": {
             "type": "string",
             "minLength": 1,
             "maxLength": 256
+          },
+          "guide": {
+            "type": "object",
+            "properties": {
+              "skill": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{1,64}$"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "skill",
+              "file"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
-          "revision",
-          "items"
+          "revision"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "guide"
+          ]
+        },
+        "then": {
+          "properties": {
+            "items": false,
+            "nextCursor": false
+          }
+        },
+        "else": {
+          "required": [
+            "items"
+          ]
+        }
       },
       "annotations": {
         "readOnlyHint": true,
@@ -237,12 +302,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1024
-          },
-          "intent": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 8192,
-            "pattern": "^[A-Za-z0-9_-]+$"
           }
         },
         "required": [
@@ -284,13 +343,11 @@
             },
             "then": {
               "required": [
-                "approvalUrl",
-                "intent"
+                "approvalUrl"
               ]
             },
             "else": {
               "properties": {
-                "intent": false,
                 "approvalUrl": false
               }
             }
@@ -328,187 +385,6 @@
                   "const": "partial"
                 }
               }
-            }
-          }
-        ]
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "openWorldHint": true
-      }
-    },
-    {
-      "name": "skills",
-      "title": "Find and read Recoup skills",
-      "description": "List workflows available to this account or search by query. Pass a skill name to read SKILL.md or select its supporting file. Use nextOffset to continue a list.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "query": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "skill": {
-            "type": "string",
-            "pattern": "^[a-z0-9-]{1,64}$"
-          },
-          "file": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1024
-          }
-        },
-        "additionalProperties": false,
-        "dependentRequired": {
-          "file": [
-            "skill"
-          ]
-        },
-        "if": {
-          "required": [
-            "skill"
-          ]
-        },
-        "then": {
-          "properties": {
-            "query": false,
-            "offset": false
-          }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "openWorldHint": false
-      }
-    },
-    {
-      "name": "commit",
-      "title": "Apply an approved Recoup change",
-      "description": "Optional alternative to execute resume for one exact API-approved step. Reuse requestKey on retry. Check run status with execute.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "intent": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 8192,
-            "pattern": "^[A-Za-z0-9_-]+$"
-          },
-          "requestKey": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 96
-          }
-        },
-        "required": [
-          "intent",
-          "requestKey"
-        ],
-        "additionalProperties": false
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "state": {
-            "type": "string",
-            "enum": [
-              "approval_required",
-              "denied",
-              "expired",
-              "accepted",
-              "running",
-              "succeeded",
-              "failed",
-              "unknown_outcome",
-              "canceled"
-            ]
-          },
-          "runId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "approvalUrl": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1024
-          },
-          "traceId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "error": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "type": "string",
-                "maxLength": 64
-              },
-              "retry": {
-                "enum": [
-                  "narrow",
-                  "rediscover",
-                  "reconnect",
-                  "reconcile",
-                  "backoff",
-                  "never"
-                ]
-              }
-            },
-            "required": [
-              "code",
-              "retry"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "state",
-          "traceId",
-          "runId"
-        ],
-        "additionalProperties": false,
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "state": {
-                  "enum": [
-                    "denied",
-                    "expired",
-                    "failed",
-                    "unknown_outcome"
-                  ]
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "error"
-              ]
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "state": {
-                  "enum": [
-                    "approval_required"
-                  ]
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "approvalUrl"
-              ]
             }
           }
         ]
@@ -739,155 +615,5 @@
       "options"
     ],
     "additionalProperties": false
-  },
-  "accountExecute": {
-    "outputSchema": {
-      "type": "object",
-      "properties": {
-        "state": {
-          "type": "string",
-          "enum": [
-            "complete",
-            "partial",
-            "approval_required",
-            "denied",
-            "expired",
-            "accepted",
-            "running",
-            "succeeded",
-            "failed",
-            "unknown_outcome",
-            "canceled"
-          ]
-        },
-        "value": {},
-        "runId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 256
-        },
-        "traceId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 256
-        },
-        "truncated": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "object",
-          "properties": {
-            "code": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "retry": {
-              "enum": [
-                "narrow",
-                "rediscover",
-                "reconnect",
-                "reconcile",
-                "backoff",
-                "never"
-              ]
-            }
-          },
-          "required": [
-            "code",
-            "retry"
-          ],
-          "additionalProperties": false
-        },
-        "approvalUrl": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1024
-        }
-      },
-      "required": [
-        "state",
-        "traceId",
-        "truncated",
-        "runId"
-      ],
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "state": {
-                "enum": [
-                  "denied",
-                  "expired",
-                  "failed",
-                  "unknown_outcome"
-                ]
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "error"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "state": {
-                "enum": [
-                  "approval_required"
-                ]
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "approvalUrl"
-            ]
-          },
-          "else": {
-            "properties": {
-              "approvalUrl": false
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "state": {
-                "const": "complete"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "truncated": {
-                "const": false
-              }
-            },
-            "required": [
-              "value"
-            ]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "truncated": {
-                "const": true
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "state": {
-                "const": "partial"
-              }
-            }
-          }
-        }
-      ]
-    }
   }
 }

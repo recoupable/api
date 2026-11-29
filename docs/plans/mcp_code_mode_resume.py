@@ -20,7 +20,7 @@ class SavedStep:
             return "denied"
         if method == "status":
             return "observed"
-        if method not in ("resume", "commit"):
+        if method != "resume":
             raise ValueError(f"Unknown fixture method {method}")
         if self.api_state == "unknown":
             return "unknown_outcome"
@@ -41,7 +41,7 @@ class SavedStep:
             self.api_state = "applied"
         if self.api_state != "applied":
             raise ValueError(f"Unknown fixture completion state {self.api_state}")
-        if method == "commit" or not self.safe_checkpoint:
+        if not self.safe_checkpoint:
             return "step_settled"
         if not self.continuations:
             self.continuations += 1
