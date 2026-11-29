@@ -2,8 +2,8 @@
   "tools": [
     {
       "name": "search",
-      "title": "Find Recoup operations and skills",
-      "description": "Discover operations available to this connection. Request details by exact ID or read an authorized skill file. A cursor continues the same query.",
+      "title": "Find Recoup operations",
+      "description": "Find available operations by query, request a contract by exact ID, or continue with a cursor.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -17,25 +17,12 @@
             "minLength": 1,
             "maxLength": 256
           },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "operations",
-              "skills"
-            ]
-          },
-          "file": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
           "cursor": {
             "type": "string",
             "minLength": 1,
             "maxLength": 256
           }
         },
-        "required": [],
         "additionalProperties": false,
         "oneOf": [
           {
@@ -52,26 +39,6 @@
             "required": [
               "cursor"
             ]
-          }
-        ],
-        "allOf": [
-          {
-            "if": {
-              "required": [
-                "file"
-              ]
-            },
-            "then": {
-              "required": [
-                "id",
-                "kind"
-              ],
-              "properties": {
-                "kind": {
-                  "const": "skills"
-                }
-              }
-            }
           }
         ]
       },
@@ -102,13 +69,12 @@
                 "effect": {
                   "enum": [
                     "read",
-                    "write",
-                    "instruction"
+                    "write"
                   ]
                 },
                 "detail": {
                   "type": "object",
-                  "description": "Authorized contract, example, or requested skill content. Section-specific schemas and byte caps are validated by the catalog broker."
+                  "description": "Requested contract or example, validated against its section schema and byte cap."
                 }
               },
               "required": [
@@ -140,7 +106,7 @@
     {
       "name": "execute",
       "title": "Run Recoup account operations",
-      "description": "Run async (recoup, params) as the signed-in account. Use a stable run requestKey and recoup.read(id,args) or recoup.act(id,args,{requestKey}) with a stable key per effect. Actions may immediately change data or contact others. The API enforces permissions and approvals. A requestKey or runId alone retrieves status. Use runId with resume:true to continue a checkpoint.",
+      "description": "Run async (recoup, params) as the signed-in account. Use a stable run requestKey and recoup.read(id,args) or recoup.act(id,args,{requestKey}) with a stable key per effect. Actions may immediately change data or contact others. The API enforces permissions and approvals. A requestKey or runId alone retrieves status. With runId, resume:true completes an API-approved step if needed and continues a safe checkpoint.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -373,9 +339,58 @@
       }
     },
     {
+      "name": "skills",
+      "title": "Find and read Recoup skills",
+      "description": "List workflows available to this account or search by query. Pass a skill name to read SKILL.md or select its supporting file. Use nextOffset to continue a list.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skill": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,64}$"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "additionalProperties": false,
+        "dependentRequired": {
+          "file": [
+            "skill"
+          ]
+        },
+        "if": {
+          "required": [
+            "skill"
+          ]
+        },
+        "then": {
+          "properties": {
+            "query": false,
+            "offset": false
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "commit",
       "title": "Apply an approved Recoup change",
-      "description": "Forward completion of one exact paused action to the Recoup API after it records approval. Reuse requestKey on retry. Look up the run with execute.",
+      "description": "Optional alternative to execute resume for one exact API-approved step. Reuse requestKey on retry. Check run status with execute.",
       "inputSchema": {
         "type": "object",
         "properties": {

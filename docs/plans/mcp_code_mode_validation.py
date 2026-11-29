@@ -19,7 +19,7 @@ def trusted_approval_link(payload, receipt_run_id):
 
 
 def verify_profile(tools, action_capable, has_commit):
-    expected_names = ["search", "execute"] + (["commit"] if has_commit else [])
+    expected_names = ["search", "execute", "skills"] + (["commit"] if has_commit else [])
     if [tool["name"] for tool in tools] != expected_names:
         raise ValueError(f"Expected descriptors in order {expected_names}.")
     failures = []
@@ -37,6 +37,8 @@ def verify_profile(tools, action_capable, has_commit):
         if name == "execute" and ("intent" in tool["outputSchema"]["properties"]) != has_commit:
             failures.append("Only the approval-completion profile may advertise a sealed intent.")
         for direction in ("input", "output"):
+            if name == "skills" and direction == "output" and "outputSchema" not in tool:
+                continue  # Native MCP text and resource content blocks use no structuredContent.
             schema = tool[f"{direction}Schema"]
             Draft202012Validator.check_schema(schema)
             validators[name, direction] = Draft202012Validator(schema, registry=Registry())

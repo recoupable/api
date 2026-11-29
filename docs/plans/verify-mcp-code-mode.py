@@ -20,6 +20,7 @@ from referencing import Registry
 
 from mcp_code_mode_cases import act_cases, refusal_cases
 from mcp_code_mode_recovery import recovery_cases, valid_recovery
+from mcp_code_mode_resume_cases import resume_cases
 from mcp_code_mode_validation import valid_preadmission_refusal, verify_profile
 
 
@@ -43,13 +44,13 @@ def cached_encoding():
 
 def main():
     fixture = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    search, execute, commit = fixture["tools"]
+    search, execute, skills, commit = fixture["tools"]
     read_execute = {**execute, **fixture["readOnlyExecute"]}
     account_execute = {**execute, **fixture["accountExecute"]}
     profiles = [
-        ("Read only", [search, read_execute], False, False),
-        ("Account action", [search, account_execute], True, False),
-        ("Account action with API approval completion", [search, execute, commit], True, True),
+        ("Read only", [search, read_execute, skills], False, False),
+        ("Account action", [search, account_execute, skills], True, False),
+        ("Account action with optional commit shortcut", [search, execute, skills, commit], True, True),
     ]
     encoding = cached_encoding()
     print(f"tiktoken {version('tiktoken')}, {encoding.name}")
@@ -78,6 +79,11 @@ def main():
         if accepted != valid:
             failures.append(f"Broker recovery ({label}): expected {'valid' if valid else 'invalid'}")
     print(f"Broker recovery: {len(recoveries)} cases (conditional status projection)")
+    continuations = list(resume_cases())
+    for label, actual, expected in continuations:
+        if actual != expected:
+            failures.append(f"Simulated API continuation ({label}): {actual!r} differs from {expected!r}")
+    print(f"API approval continuation: {len(continuations)} simulated cases")
     refusals = list(refusal_cases())
     for valid, label, envelope in refusals:
         if valid_preadmission_refusal(envelope) != valid:
