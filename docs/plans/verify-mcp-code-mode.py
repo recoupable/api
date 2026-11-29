@@ -45,11 +45,11 @@ def main():
     fixture = json.loads(MANIFEST.read_text(encoding="utf-8"))
     search, execute, commit = fixture["tools"]
     read_execute = {**execute, **fixture["readOnlyExecute"]}
-    delegated_execute = {**execute, **fixture["delegatedExecute"]}
+    account_execute = {**execute, **fixture["accountExecute"]}
     profiles = [
         ("Read only", [search, read_execute], False, False),
-        ("Delegated action", [search, delegated_execute], True, False),
-        ("Delegated action with approval completion", [search, execute, commit], True, True),
+        ("Account action", [search, account_execute], True, False),
+        ("Account action with API approval completion", [search, execute, commit], True, True),
     ]
     encoding = cached_encoding()
     print(f"tiktoken {version('tiktoken')}, {encoding.name}")

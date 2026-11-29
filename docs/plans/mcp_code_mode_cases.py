@@ -33,10 +33,12 @@ def commit_cases():
     yield "commit", "input", False, "malformed intent", {**commit, "intent": "wrong value!"}
     yield "commit", "input", False, "new arguments", {**commit, "args": {"target": "other"}}
     yield "commit", "input", False, "new source", {**commit, "source": "async (recoup, params) => params"}
+    yield "commit", "input", False, "caller supplies an approval decision", {**commit, "approved": True}
+    yield "commit", "input", False, "caller selects the approving account", {**commit, "accountId": "other"}
 
 
 def act_cases():
-    """The guest calls recoup.act(id, args, {requestKey}); the supervisor supplies authority."""
+    """The API resolves authority from the account connection outside the guest."""
     call = {"id": "projects.createTask", "args": {"title": "Demo"}, "options": {"requestKey": "step-1"}}
     yield True, "qualified shape", call
     yield False, "missing options", {"id": call["id"], "args": call["args"]}
@@ -45,6 +47,8 @@ def act_cases():
     yield False, "oversized step key", {**call, "options": {"requestKey": "k" * 97}}
     yield False, "guest approval override", {**call, "options": {"requestKey": "step-1", "approved": True}}
     yield False, "guest authority override", {**call, "grant": "other"}
+    for field in ("accountId", "workerCredential", "approvalId"):
+        yield False, f"guest supplies {field}", {**call, "options": {"requestKey": "step-1", field: "other"}}
 
 
 def contract_cases(action_capable, has_commit):

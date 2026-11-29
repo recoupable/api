@@ -139,8 +139,8 @@
     },
     {
       "name": "execute",
-      "title": "Run delegated Recoup operations",
-      "description": "Run async (recoup, params) with a stable run requestKey. Use recoup.read(id,args) or recoup.act(id,args,{requestKey}) with a stable key per effect. Delegated actions may immediately change data or contact external parties. A requestKey or runId alone retrieves status. Use runId with resume:true for a checkpointed continuation.",
+      "title": "Run Recoup account operations",
+      "description": "Run async (recoup, params) as the signed-in account. Use a stable run requestKey and recoup.read(id,args) or recoup.act(id,args,{requestKey}) with a stable key per effect. Actions may immediately change data or contact others. The API enforces permissions and approvals. A requestKey or runId alone retrieves status. Use runId with resume:true to continue a checkpoint.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -375,7 +375,7 @@
     {
       "name": "commit",
       "title": "Apply an approved Recoup change",
-      "description": "Apply one exact policy-paused effect after recorded approval. Reuse requestKey on retry. Look up the run with execute.",
+      "description": "Forward completion of one exact paused action to the Recoup API after it records approval. Reuse requestKey on retry. Look up the run with execute.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -725,7 +725,7 @@
     ],
     "additionalProperties": false
   },
-  "delegatedExecute": {
+  "accountExecute": {
     "outputSchema": {
       "type": "object",
       "properties": {

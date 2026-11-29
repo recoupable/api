@@ -17,6 +17,10 @@ def execute_cases(action_capable):
     yield "execute", "input", False, "run key too long", {**program, "requestKey": "k" * 97}
     yield "execute", "input", False, "empty run key", {**program, "requestKey": ""}
     yield "execute", "input", False, "ignored approval flag", {**keyed_program, "approved": True}
+    for field in ("accountId", "workerCredential"):
+        yield "execute", "input", False, f"caller supplies {field}", {
+            **(keyed_program if action_capable else program), field: "other"
+        }
     for key, value in program.items():
         yield "execute", "input", False, f"receipt with {key}", {**receipt, key: value}
     yield "execute", "input", False, "program without revision", {"source": program["source"]}
