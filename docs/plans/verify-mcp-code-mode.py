@@ -22,6 +22,8 @@ from mcp_code_mode_cases import act_cases, refusal_cases
 from mcp_code_mode_discovery_checks import discovery_checks
 from mcp_code_mode_recovery import recovery_cases, valid_recovery
 from mcp_code_mode_resume_cases import resume_cases
+from mcp_code_mode_startup import report_startup_size
+from mcp_code_mode_startup_cases import PAGES, SUMMARIES, startup_cases
 from mcp_code_mode_validation import valid_preadmission_refusal, verify_profile
 
 MANIFEST = Path(__file__).with_name("mcp-code-mode-tools.json")
@@ -62,6 +64,7 @@ def main():
               f"{len(wire.encode('utf-8')):,} bytes, {tokens:,} tokens")
         if tokens > TOKEN_LIMIT:
             failures.append(f"{profile} exceeds the {TOKEN_LIMIT:,}-token gate.")
+    report_startup_size(PAGES, SUMMARIES, encoding)
     schema = fixture["actRequest"]
     Draft202012Validator.check_schema(schema)
     act_validator = Draft202012Validator(schema, registry=Registry())
@@ -79,6 +82,7 @@ def main():
     print(f"Broker recovery: {len(recoveries)} cases (conditional status projection)")
     search_output = Draft202012Validator(search["outputSchema"], registry=Registry())
     for family, examples in [("API approval continuation", resume_cases()),
+                             ("Native Skills before first task", startup_cases()),
                              ("Scoped search and guide reads", discovery_checks(search_output))]:
         simulated = list(examples)
         for label, actual, expected in simulated:
