@@ -16,11 +16,13 @@ The proposed direct connection has exactly two tools. When native Skills is enab
 | 7 | As a label owner starting a new chat, I ask “Which of yesterday’s jobs is waiting on me?” I have no run number. | Discover and query the API for jobs or decisions visible to this account, filtered by workspace and state. Select the right result, then inspect it. A saved run number or original request key is a faster path when available. | The agent can distinguish two similarly named jobs and ask for a choice if needed. An unrelated account learns nothing about either. Listing and inspecting cannot restart a job. A `resume` button alone cannot solve this story. [Durable jobs](https://github.com/recoupable/api/issues/1315) |
 | 8 | As a campaign owner, I say “Stop this job. Tell me what was already sent.” | Discover and invoke the owning API’s cancellation operation. Then read the receipts. Test with a disposable mock delivery. | A durable stop prevents future steps. Report already delivered, in flight, cancelled and unknown separately. Closing a chat gives no such guarantee. Cancelling twice does not undo a completed delivery or send anything again. |
 | 9 | As a label operator, I ask “Who’s on our roster?” and need one ordinary read. | Discover the roster operation if needed and run it with `execute`. Compare the result with the normal API read for the same account. | Verify the same roster and access boundaries on both paths. Compare response time and model effort for single reads separately from cost and reliability on longer jobs. |
+| 10 | As a release manager, I ask “Replace only the approved lyric excerpt in our draft release brief with the supplied text.” | Find the authorized draft operations with `search`. In `execute`, pass the replacement as `params` or use an authorized staged artifact reference. Save against the exact draft revision. | Independently reopen the saved draft. Compare the whole file against the expected result and confirm the replacement is exact. Preserve every other section. See [edit acceptance](#release-brief-edit-acceptance). |
 
 ## Which capabilities merit a separate tool?
 
 | Candidate | Decision for the standard direct connection | Evidence that would change the decision |
 | --- | --- | --- |
+| `edit` | Use the two-tool path with separate text parameters and compare with a host-native editor where available. | Consider a dedicated tool only if the required installed-host test reveals a reproducible failure that a comparable direct editor fixes under the same API permissions. |
 | Guide discovery and reading | Native clients qualify by automatically presenting authorized names and descriptions at startup and opening files on demand. For other clients, `search` finds guides alongside operations, opens an exact guide or supporting file and allows guide-only browsing with `search({})`. | A future shortcut would need evidence of a supported client workflow that these modes cannot serve. |
 | `search`, `execute` | Include both. A topic can bring back both a guide and the operation needed for the work. The agent can choose to read the guide or execute the permitted operation. | Compare known one-step reads with multi-step work and verify business results. |
 | `approve` | The API needs a real decision operation wherever the product permits an authorized approver to act using an agent. Start by exposing that business operation through discovery. For human-only approval, present the trusted review flow. | A supported client specifically requires an individually named, scoped approval action for the intended approver. Demonstrate that client requirement and retain the same API identity, decision and audit checks. |
@@ -29,3 +31,32 @@ The proposed direct connection has exactly two tools. When native Skills is enab
 | `call`, `status`, `cancel`, pending-work lookup | Use `execute` for ordinary calls and observation. Deliver account-scoped cancellation and lookup through the owning API as workflows require them. | A missing API operation is a domain delivery ticket. A separately named tool earns its place when a supported client otherwise fails a required job or repeatedly completes it better with that tool. |
 
 Use the same account, data, approvals and business operation in each comparison. Record whether the independent check passed, how many human decisions were needed, unintended or duplicate changes, completion time and total text the model read. Track missing approval inbox, job lookup, cancellation or provider evidence against the actual owning API. [Benchmark](https://github.com/recoupable/api/issues/1310) · [Installed acceptance](https://github.com/recoupable/mono/issues/752)
+
+## Release brief edit acceptance
+
+1. On a disposable account, seed a saved UTF-8 Markdown release brief using the following seed with LF line endings and a final newline. The rollout and lyrics sections start with identical excerpts.
+
+   ```markdown
+   # Northstar Demo
+
+   ## Rollout
+   Placeholder lyric line.
+
+   ## Lyrics
+   Placeholder lyric line.
+
+   ## Links
+   [Private review](https://example.com/review)
+   ```
+
+   Supply this exact replacement for the lyrics section, including the line breaks.
+
+   ```text
+   I said, “Don't let go.”
+   Meet me at `midnight` — then take C:\mixes\final.
+   [Listen](https://example.com/track?mix=1&take=2)
+   ```
+
+2. Sign in to an installed client and request only that section change. Observe `search` discovering the draft operations and `execute` passing the replacement as a structured parameter or a separately staged, authorized artifact. The call trace must show the replacement is absent from the JavaScript source. Save through the normal draft API against the revision read by the agent.
+3. Build the expected file by substituting those exact UTF-8 lines into the target section of the seed fixture. Independently reopen the saved revision through the ordinary API or App and compare the full file byte for byte. Verify one saved revision, no changes to the duplicate excerpt, and no publishing. On a stale revision, ambiguous section or denied account, confirm no write.
+4. Compare the same seeded task on each supported installed client with its native direct editor when one is available, using the same API and outcome checks. Record exact success, wrong-section changes, altered text, retries and user interruptions by host and model. Keep the two-tool contract as the baseline. A dedicated editor requires a reproduced failure on a required client and a passing comparison after the two-tool path is corrected or shown unable to meet the test. A missing draft API is tracked with its owning API.
