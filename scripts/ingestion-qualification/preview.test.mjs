@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { verifyPreview } from "./preview.mjs";
+import { verifyPreview } from "./verifyPreview.mjs";
 
 const sha = "1".repeat(40);
 const deployment = {

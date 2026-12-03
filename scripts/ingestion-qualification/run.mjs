@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { expected, expectedContractDigests, fixture } from "./fixture.mjs";
-import { resolvePreview } from "./preview.mjs";
+import { resolvePreview } from "./resolvePreview.mjs";
 
 function check(condition, message) {
   if (!condition) throw Object.assign(new Error(message), { code: "INGESTION_CHECK_FAILED" });
