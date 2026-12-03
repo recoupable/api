@@ -1,5 +1,4 @@
 import { INGESTION_MAX_ROWS, INGESTION_MAX_COLUMNS } from "./const";
-import { readWorkbookText } from "./readWorkbookText";
 import { workbookElements } from "./workbookElements";
 interface Cell {
   "@_r": string;
@@ -13,7 +12,11 @@ interface Row {
   c?: Cell | Cell[];
 }
 /** Validate physical coordinates, cell kinds and native string references before yielding each row. */
-export function* readWorkbookCells(input: unknown, strings: string[]) {
+export function* readWorkbookCells(
+  input: unknown,
+  strings: string[],
+  readText: (input: unknown) => string,
+) {
   const worksheet = input as { worksheet?: { sheetData?: { row?: Row | Row[] } } };
   const rows = workbookElements(worksheet.worksheet?.sheetData?.row);
   if (rows.length > INGESTION_MAX_ROWS + 1000) throw new Error("ROW_LIMIT");
@@ -41,8 +44,13 @@ export function* readWorkbookCells(input: unknown, strings: string[]) {
       const type = cell["@_t"];
       if (type && !["s", "inlineStr", "str", "n", "b", "d"].includes(type))
         throw new Error("CELL_TYPE_UNSUPPORTED");
+      if (
+        (type === "inlineStr" && cell.v !== undefined) ||
+        (type !== "inlineStr" && cell.is !== undefined)
+      )
+        throw new Error("FORMULA_OR_CELL_INVALID");
       let value =
-        type === "inlineStr" ? readWorkbookText(cell.is) : typeof cell.v === "string" ? cell.v : "";
+        type === "inlineStr" ? readText(cell.is) : typeof cell.v === "string" ? cell.v : "";
       if (type === "s") {
         if (!/^\d+$/.test(value) || strings[Number(value)] === undefined)
           throw new Error("SHARED_STRING_INVALID");

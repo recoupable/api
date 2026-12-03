@@ -36,7 +36,7 @@ export function readWorkbookPackage(
   bytes: Uint8Array,
   contract: IngestionContract & { workbook: NonNullable<IngestionContract["workbook"]> },
 ): ReadSource {
-  const book = openIngestionWorkbook(bytes);
+  const book = openIngestionWorkbook(bytes, "2");
   const names = new Set(book.sheetNames);
   if (
     names.size !== book.sheetNames.length ||

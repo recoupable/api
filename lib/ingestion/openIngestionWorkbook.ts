@@ -1,11 +1,13 @@
 import { openWorkbookXml } from "./openWorkbookXml";
 import { readWorkbookCells } from "./readWorkbookCells";
 import { workbookElements } from "./workbookElements";
+import { readLegacyWorkbookText } from "./readLegacyWorkbookText";
 import { readWorkbookText } from "./readWorkbookText";
 
 /** Open an XLSX once; each selected sheet is decoded on demand. */
-export function openIngestionWorkbook(bytes: Uint8Array) {
-  const { parse, files } = openWorkbookXml(bytes);
+export function openIngestionWorkbook(bytes: Uint8Array, version: "1" | "2") {
+  const { parse, files } = openWorkbookXml(bytes, version);
+  const readText = version === "2" ? readWorkbookText : readLegacyWorkbookText;
   interface Sheet {
     "@_name": string;
     "@_r:id": string;
@@ -50,9 +52,9 @@ export function openIngestionWorkbook(bytes: Uint8Array) {
       const shared = files["xl/sharedStrings.xml"]
         ? (parse("xl/sharedStrings.xml") as { sst?: { si?: unknown[] } })
         : undefined;
-      strings = workbookElements(shared?.sst?.si).map(readWorkbookText);
+      strings = workbookElements(shared?.sst?.si).map(readText);
     }
-    yield* readWorkbookCells(parse(path), strings);
+    yield* readWorkbookCells(parse(path), strings, readText);
   }
   return { sheetNames, rowsFor, pathFor };
 }

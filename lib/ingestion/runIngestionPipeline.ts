@@ -66,7 +66,7 @@ export async function runIngestionPipeline(
   }
   if (Buffer.byteLength(JSON.stringify(gold)) > INGESTION_MAX_ARTIFACT_BYTES) {
     issue({ code: "OUTPUT_SIZE_LIMIT" });
-    result.silver = { records: [] };
+    result.silver.records = [];
     return stop("rejected");
   }
   return { ...result, status: "ready", gold };

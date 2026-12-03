@@ -2,7 +2,7 @@ import { unzipSync } from "fflate";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { INGESTION_MAX_ARTIFACT_BYTES } from "./const";
 /** Bound and validate workbook XML members before decoding its tables. */
-export function openWorkbookXml(bytes: Uint8Array) {
+export function openWorkbookXml(bytes: Uint8Array, version: "1" | "2") {
   let expanded = 0;
   let members = 0;
   const seen = new Set<string>();
@@ -26,6 +26,8 @@ export function openWorkbookXml(bytes: Uint8Array) {
     parseAttributeValue: false,
     trimValues: false,
     textNodeName: "#text",
+    // Preserve string markup for ordered decoding, including mixed literal and formatted runs.
+    stopNodes: version === "2" ? ["*.si", "*.is"] : [],
   });
   const parse = (path: string): unknown => {
     if (!files[path]) throw new Error("WORKBOOK_INVALID");
