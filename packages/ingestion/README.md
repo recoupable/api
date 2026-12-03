@@ -2,7 +2,7 @@
 
 Run a versioned mapping against source bytes in Node.js 22 or later. The package exposes the same readers and transformation pipeline used by the API. It runs locally with caller-supplied data and requires no account or hosted service.
 
-From the API repository, run `pnpm build:ingestion-package`, then `npm pack ./packages/ingestion`. In a separate Node project, run `npm install /path/to/recoupable-ingestion-0.0.0-dev.0.tgz`. This development package is private pending the standalone distribution release.
+From the API repository, run `node packages/ingestion/build.mjs`, then `npm pack ./packages/ingestion`. In a separate Node project, run `npm install /path/to/recoupable-ingestion-0.0.0-dev.0.tgz`. This development package is private pending the standalone distribution release.
 
 ```js
 import { ingestionContractSchema, runIngestionPipeline } from "@recoupable/ingestion";
@@ -21,4 +21,4 @@ For a processing receipt, retain the source digest from `hashIngestionBytes(inpu
 
 Use a built-in format or pass a local reader with an ID, version and `read(bytes, contract)` function that returns rows with source coordinates. A reader runs as trusted code in your process. Change its version when its behavior changes. A ready result passed the declared validations. Require independent controls appropriate to the target before business publication.
 
-The [standalone example](examples/standalone.mjs) exercises rainfall observations, a library inventory reader, layout drift and replay. From the API repository, `pnpm test:ingestion-package` builds and packs the artifact, installs it into a temporary consumer, runs the examples and checks TypeScript imports.
+The [standalone example](examples/standalone.mjs) exercises rainfall observations, a library inventory reader, layout drift and replay. From the API repository, `node packages/ingestion/test-consumer.mjs` builds and packs the artifact, installs it into a temporary consumer, runs the examples and checks TypeScript imports.

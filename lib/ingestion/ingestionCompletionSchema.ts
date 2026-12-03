@@ -5,6 +5,7 @@ const evidence = z.strictObject({
   job_id: digest,
   engine_version: z.string().min(1).max(100),
   source_sha256: digest,
+  contract_sha256: digest.optional(),
   rows_read: z.number().int().min(0).max(10000),
   rows_output: z.number().int().min(0).max(10000),
   issues: z

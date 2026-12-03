@@ -76,4 +76,4 @@ jobs:
       - run: pnpm test:ingestion
       - name: Verify the standalone ingestion tarball in a clean consumer
         if: matrix.postgres == 17
-        run: pnpm test:ingestion-package
+        run: node packages/ingestion/test-consumer.mjs

@@ -1,3 +1,4 @@
+import { hashIngestionValue } from "../hashIngestionValue";
 import { workbook } from "./syntheticWorkbook";
 import { describe, expect, it } from "vitest";
 import { processIngestionOperation } from "../processIngestionOperation";
@@ -104,6 +105,38 @@ describe("ingestion operations", () => {
         deps,
       );
       expect(gold.artifact).toMatchObject({ engine_version: version });
+      if (version === "1") {
+        expect(read).not.toHaveProperty("contract_sha256");
+        continue;
+      }
+      expect(read.contract_sha256).toBe(hashIngestionValue(saved.contract));
+      expect(read.contract_sha256).not.toBe(saved.input_sha256);
+      const marker = key.replace("/manifest.json", "/result.json");
+      const completion = JSON.parse(Buffer.from(objects.get(marker)!).toString());
+      for (const bad of [undefined, "0".repeat(64)]) {
+        objects.set(marker, Buffer.from(JSON.stringify({ ...completion, contract_sha256: bad })));
+        await expect(
+          processIngestionOperation(owner, { action: "read", job_id: job.job_id }, deps),
+        ).rejects.toThrow("Invalid ingestion completion");
+      }
+      objects.set(marker, Buffer.from(JSON.stringify(completion)));
+      const remapped = {
+        ...request,
+        idempotency_key: "package-changed",
+        contract: {
+          ...request.contract,
+          fields: [{ name: "identifier", source: "ID", type: "string" }],
+        },
+      };
+      const next = await processIngestionOperation(owner, remapped, deps);
+      await executeIngestionJob(owner, undefined, next.job_id, deps);
+      const changed = await processIngestionOperation(
+        owner,
+        { action: "read", job_id: next.job_id },
+        deps,
+      );
+      expect(changed.source_sha256).toBe(read.source_sha256);
+      expect(changed.contract_sha256).not.toBe(read.contract_sha256);
     }
   });
   it("refuses noncanonical base64 and oversized decoded sources before capture", async () => {

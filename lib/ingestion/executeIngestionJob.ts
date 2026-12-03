@@ -1,3 +1,4 @@
+import { hashIngestionValue } from "./hashIngestionValue";
 import { readIngestionManifest } from "./readIngestionManifest";
 import { runIngestionPipeline } from "./runIngestionPipeline";
 import { hashIngestionBytes } from "./hashIngestionBytes";
@@ -51,6 +52,9 @@ export async function executeIngestionJob(
     job_id: jobId,
     status: processed.status,
     engine_version: manifest.engine_version,
+    ...(manifest.engine_version === "2"
+      ? { contract_sha256: hashIngestionValue(manifest.contract) }
+      : {}),
     source_sha256: manifest.bronze_sha256,
     rows_read: rowsRead,
     rows_output: processed.gold?.records.length ?? 0,

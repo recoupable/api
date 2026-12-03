@@ -1,5 +1,6 @@
 import { INGESTION_MAX_ROWS } from "./const";
-import { ingestionDecimalSchema } from "./ingestionFieldSchema";
+import { normalizeIngestionValue } from "./normalizeIngestionValue";
+import { ingestionDecimalSchema, ingestionFieldSchema } from "./ingestionFieldSchema";
 import { openIngestionWorkbook } from "./openIngestionWorkbook";
 import { readWorkbookTable } from "./readWorkbookTable";
 import type {
@@ -10,6 +11,26 @@ import type {
   SourceRow,
 } from "./types";
 
+const numericControl = ingestionFieldSchema.parse({
+  name: "control",
+  source: "value",
+  type: "decimal",
+});
+
+/** Preserve plain literals. Expand native scientific notation using the detail reader's decimal bounds. */
+function expectedDecimal(raw: string | undefined): string {
+  if (ingestionDecimalSchema.safeParse(raw).success) return raw!;
+  if (raw && /[eE]/.test(raw)) {
+    try {
+      const normalized = normalizeIngestionValue(raw, numericControl);
+      if (normalized !== null && ingestionDecimalSchema.safeParse(normalized).success)
+        return normalized;
+    } catch {
+      /* Missing and unsupported controls share one explicit reader failure. */
+    }
+  }
+  throw new Error("CONTROL_CELL_INVALID");
+}
 /** Account for every tab and collect literal workbook controls separately from detail rows. */
 export function readWorkbookPackage(
   bytes: Uint8Array,
@@ -62,7 +83,7 @@ export function readWorkbookPackage(
     for (const { number, cells } of input) {
       for (const target of wanted.get(number) ?? []) {
         const raw = cells[target.column];
-        if (ingestionDecimalSchema.safeParse(raw).success) values.set(target.cell, raw);
+        values.set(target.cell, expectedDecimal(raw));
       }
     }
     for (const check of sheet.checks) {

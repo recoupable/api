@@ -217,4 +217,29 @@ describe("declared workbook packages", () => {
       }),
     ).toMatchObject({ status: "rejected", gold: null });
   });
+  it("reconciles native scientific-number tokens in a control cell at subcent precision", async () => {
+    const bytes = workbook({
+      Data: [["Quantity"], [0.0000001], [0.0000002]],
+      Summary: [[0.0000003]],
+    });
+    const c = ingestionContractSchema.parse({
+      version: "micro-units",
+      fields: [{ name: "quantity", source: "Quantity", type: "decimal" }],
+      workbook: {
+        sheets: [
+          { name: "Data", role: "data" },
+          { name: "Summary", role: "control", checks: [{ field: "quantity", cell: "A1" }] },
+        ],
+      },
+    });
+    expect(await runIngestionPipeline(bytes, "xlsx", c)).toMatchObject({
+      status: "ready",
+      controls: [{ expected: "0.0000003", actual: "0.0000003", passed: true }],
+    });
+    const invalid = workbook({ Data: [["Quantity"], [0.0000001]], Summary: [["1e999999"]] });
+    expect(await runIngestionPipeline(invalid, "xlsx", c)).toMatchObject({
+      status: "rejected",
+      issues: [{ code: "CONTROL_CELL_INVALID" }],
+    });
+  });
 });

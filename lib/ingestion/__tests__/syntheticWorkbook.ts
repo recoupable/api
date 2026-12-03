@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 
-export function workbook(tabs: Record<string, string[][]>) {
+export function workbook(tabs: Record<string, (string | number)[][]>) {
   const files: Record<string, Uint8Array> = {};
   const sheets: string[] = [];
   const rels: string[] = [];
@@ -11,9 +11,10 @@ export function workbook(tabs: Record<string, string[][]>) {
     const data = rows
       .map((row, index) => {
         const cells = row
-          .map(
-            (cell, i) =>
-              `<c r="${String.fromCharCode(65 + i)}${index + 1}" t="inlineStr"><is><t>${cell}</t></is></c>`,
+          .map((cell, i) =>
+            typeof cell === "number"
+              ? `<c r="${String.fromCharCode(65 + i)}${index + 1}"><v>${cell}</v></c>`
+              : `<c r="${String.fromCharCode(65 + i)}${index + 1}" t="inlineStr"><is><t>${cell}</t></is></c>`,
           )
           .join("");
         return `<row r="${index + 1}">${cells}</row>`;
