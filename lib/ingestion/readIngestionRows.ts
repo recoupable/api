@@ -53,5 +53,6 @@ export async function readIngestionRows(
     if (!result.success) throw new Error("READER_ROWS_INVALID");
     return { rows: result.data };
   }
+  if (!Object.hasOwn(readers, format)) throw new Error("FORMAT_UNSUPPORTED");
   return readers[format](bytes, contract);
 }

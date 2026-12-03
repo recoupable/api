@@ -19,7 +19,8 @@ const rainfall = ingestionContractSchema.parse({
   controls: [{ field: "millimeters", expected: "3.125" }],
 });
 const observations = encode("Station,Rain mm\n001,1.125\n002,2.000\n");
-const result = await runIngestionPipeline(observations, "csv", rainfall);
+const format = "csv";
+const result = await runIngestionPipeline(observations, format, rainfall);
 assert.equal(result.status, "ready");
 assert.deepEqual(
   result.gold.records.map(row => ({ ...row })),
@@ -30,6 +31,7 @@ assert.deepEqual(
 );
 assert.equal(result.silver.records[0].source_row, 2);
 const receipt = {
+  format,
   source_sha256: hashIngestionBytes(observations),
   contract_sha256: hashIngestionValue(rainfall),
   engine_version: result.gold.engine_version,
@@ -37,7 +39,7 @@ const receipt = {
 assert.match(receipt.source_sha256, /^[a-f0-9]{64}$/);
 assert.equal(receipt.contract_sha256, hashIngestionValue(structuredClone(rainfall)));
 assert.notEqual(receipt.source_sha256, hashIngestionBytes(encode("Station,Rain mm\n")));
-assert.deepEqual(await runIngestionPipeline(observations, "csv", rainfall), result);
+assert.deepEqual(await runIngestionPipeline(observations, receipt.format, rainfall), result);
 
 const changed = await runIngestionPipeline(
   encode("Station,Rain mm,Calibration\n001,3.125,unknown\n"),

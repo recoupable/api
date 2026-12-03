@@ -54,7 +54,11 @@ export async function runIngestionPipeline(
     return stop("rejected");
   }
   result.rows_read = rows.length;
-  let outputBytes = 0;
+  // The first record replaces the empty array with no leading comma.
+  let outputBytes = Buffer.byteLength(JSON.stringify(result.silver)) - 1;
+  const silverLimit = contract.workbook
+    ? INGESTION_MAX_ARTIFACT_BYTES
+    : INGESTION_MAX_ARTIFACT_BYTES - 1024 + outputBytes;
   const expected = new Set([
     ...contract.fields.flatMap(f => (f.source === undefined ? [] : [f.source])),
     ...contract.ignored_columns,
@@ -93,7 +97,7 @@ export async function runIngestionPipeline(
     } else if (contract.business_keys.length) issue({ code: "KEY_REQUIRED", ...location });
     const normalized = { ...row, values };
     outputBytes += Buffer.byteLength(JSON.stringify(normalized)) + 1;
-    if (outputBytes > INGESTION_MAX_ARTIFACT_BYTES - 1024) {
+    if (outputBytes > silverLimit) {
       issue({ code: "OUTPUT_SIZE_LIMIT" });
       result.silver.records = [];
       return stop("rejected");
@@ -146,25 +150,27 @@ export async function runIngestionPipeline(
     }
     records = [...groups.values()];
   }
-  return {
-    ...result,
-    status: "ready",
-    gold: {
-      engine_version:
-        typeof format === "string"
-          ? getIngestionEngineVersion(contract)
-          : `1/${format.id}@${format.version}`,
-      contract_version: contract.version,
-      records,
-      field_types: Object.fromEntries(
-        contract.fields
-          .filter(
-            f =>
-              !contract.aggregate ||
-              [...contract.aggregate.group_by, ...contract.aggregate.sums].includes(f.name),
-          )
-          .map(f => [f.name, f.type]),
-      ),
-    },
+  const gold = {
+    engine_version:
+      typeof format === "string"
+        ? getIngestionEngineVersion(contract)
+        : `1/${format.id}@${format.version}`,
+    contract_version: contract.version,
+    records,
+    field_types: Object.fromEntries(
+      contract.fields
+        .filter(
+          f =>
+            !contract.aggregate ||
+            [...contract.aggregate.group_by, ...contract.aggregate.sums].includes(f.name),
+        )
+        .map(f => [f.name, f.type]),
+    ),
   };
+  if (Buffer.byteLength(JSON.stringify(gold)) > INGESTION_MAX_ARTIFACT_BYTES) {
+    issue({ code: "OUTPUT_SIZE_LIMIT" });
+    result.silver = { records: [] };
+    return stop("rejected");
+  }
+  return { ...result, status: "ready", gold };
 }

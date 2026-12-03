@@ -1,15 +1,10 @@
+import { ingestionCellReferenceSchema } from "./ingestionCellReferenceSchema";
 import { z } from "zod";
 import { ingestionColumnNameSchema, ingestionDecimalSchema } from "./ingestionFieldSchema";
 const sheetName = z.string().min(1).max(200);
 const heading = z.string().min(1).max(200);
 const control = z.strictObject({
-  cell: z
-    .string()
-    .regex(/^(?:[A-Z]|[AB][A-Z]|C[A-V])[1-9]\d{0,6}$/)
-    .refine(
-      cell => Number(cell.replace(/^[A-Z]+/, "")) <= 1048576,
-      "Control cell exceeds worksheet bounds",
-    ),
+  cell: ingestionCellReferenceSchema,
   field: ingestionColumnNameSchema,
   where: z.record(ingestionColumnNameSchema, z.string().max(2000)).default({}),
   tolerance: ingestionDecimalSchema.default("0"),

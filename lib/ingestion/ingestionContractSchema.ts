@@ -1,3 +1,4 @@
+import { validateWorkbookMapping } from "./validateWorkbookMapping";
 import { ingestionWorkbookSchema } from "./ingestionWorkbookSchema";
 import { z } from "zod";
 import {
@@ -54,34 +55,7 @@ export const ingestionContractSchema = z
     const sheetChecks = (c.workbook?.sheets ?? []).flatMap(s =>
       s.role === "control" ? s.checks : [],
     );
-    if (c.workbook) {
-      if (
-        c.sheet !== undefined ||
-        c.header_row !== 1 ||
-        c.records_path.length ||
-        c.text_table ||
-        c.delimiter !== ","
-      )
-        ctx.addIssue({
-          code: "custom",
-          message: "Workbook packages define their layout per worksheet",
-        });
-      if (c.controls.length + sheetChecks.length > 100)
-        ctx.addIssue({ code: "custom", message: "At most 100 controls per package" });
-      for (const s of c.workbook.sheets) {
-        if (s.role !== "data") continue;
-        const targets = Object.values(s.columns);
-        if (
-          targets.length > 100 ||
-          new Set(targets).size !== targets.length ||
-          targets.some(target => !sources.includes(target) && !c.ignored_columns.includes(target))
-        )
-          ctx.addIssue({
-            code: "custom",
-            message: "Sheet aliases must map to distinct declared source or ignored columns",
-          });
-      }
-    }
+    validateWorkbookMapping(c, sources, c.controls.length + sheetChecks.length, ctx);
     const controls = [...c.controls, ...sheetChecks];
     const references = [
       ...c.business_keys,

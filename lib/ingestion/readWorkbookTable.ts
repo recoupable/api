@@ -10,6 +10,7 @@ export function readWorkbookTable(
   packageRules?: { limit: number; required: string[]; allowed: Set<string> },
 ): SourceRow[] {
   let header: string[] | undefined;
+  let physicalHeader: string[] = [];
   const output: SourceRow[] = [];
   for (const { number, cells } of rows) {
     if (number < headerRow) continue;
@@ -17,6 +18,7 @@ export function readWorkbookTable(
       header = Array.from({ length: cells.length }, (_, i) => cells[i] ?? "");
       if (!header.length || header.some(n => !n) || new Set(header).size !== header.length)
         throw new Error("HEADER_INVALID");
+      physicalHeader = header;
       for (const source of Object.keys(aliases)) {
         if (!header.includes(source)) throw new Error("MAPPED_HEADER_MISSING");
       }
@@ -27,6 +29,13 @@ export function readWorkbookTable(
     if (!header || cells.slice(header.length).some(v => v !== ""))
       throw new Error("ROW_WIDTH_INVALID");
     if (!cells.some(v => v !== "")) continue;
+    // Engine 1 historically treats a string record equal to its header as data.
+    if (
+      packageRules &&
+      physicalHeader.length === cells.length &&
+      physicalHeader.every((name, i) => cells[i] === name)
+    )
+      throw new Error("REPEATED_HEADER");
     if (packageRules && output.length >= packageRules.limit) throw new Error("ROW_LIMIT");
     output.push({
       source_row: number,
