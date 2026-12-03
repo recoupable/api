@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import { hashIngestionValue } from "../../lib/ingestion/hashIngestionValue.ts";
 import { expectedContractDigests, fixture } from "./fixture.mjs";
 
