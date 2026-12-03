@@ -173,7 +173,7 @@ The adapter locks each delivery, checks its existing receipt, validates target c
 
 ### Hosted qualification
 
-Run the [synthetic qualification check](../../scripts/ingestion-qualification/run.mjs) against a ready Recoup API **preview**. It obtains the immutable preview hostname and commit from Vercel. The Vercel CLI must be signed in to the `recoup` team. Install the API dependencies first.
+Run the [synthetic qualification check](../../scripts/ingestion-qualification/run.mjs) against a ready Recoup API **preview**. It obtains the immutable preview hostname and commit from Vercel. Install the Vercel CLI with `npm install --global vercel`, then run `vercel login` with an account that can read the `recoup` team's deployments. Install the API dependencies with `pnpm install --frozen-lockfile`.
 
 ```sh
 node scripts/ingestion-qualification/run.mjs check <deployment-id> <40-character-commit>
