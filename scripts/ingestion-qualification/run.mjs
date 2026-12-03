@@ -1,6 +1,6 @@
 import { check } from "./check.mjs";
 import { connectIngestionMcp } from "./connectIngestionMcp.mjs";
-import { qualifyWorkbook } from "./qualifyWorkbook.mjs";
+import { qualifyWorkbook } from "./qualifyWorkbook.ts";
 import { requestIngestionHttp } from "./requestIngestionHttp.mjs";
 import { resolvePreview } from "./resolvePreview.mjs";
 

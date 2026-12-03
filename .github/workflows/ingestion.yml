@@ -74,6 +74,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Verify preview identity checks and pinned synthetic contracts
         if: matrix.postgres == 17
-        run: pnpm exec vitest run scripts/ingestion-qualification
+        run: |
+          pnpm exec tsc --strict --allowJs --noEmit --skipLibCheck --module NodeNext --target ES2022 scripts/ingestion-qualification/qualifyWorkbook.ts
+          pnpm exec vitest run scripts/ingestion-qualification
       - run: pnpm typecheck:ingestion
       - run: pnpm test:ingestion

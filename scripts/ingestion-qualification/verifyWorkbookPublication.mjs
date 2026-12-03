@@ -22,9 +22,13 @@ export async function verifyWorkbookPublication({
     check(
       artifact.contract_version === body.contract.version &&
         artifact.engine_version === "2" &&
+        isDeepStrictEqual(
+          artifact.field_types,
+          Object.fromEntries(body.contract.fields.map(({ name, type }) => [name, type])),
+        ) &&
         isDeepStrictEqual(artifact.records, expected) &&
         hash("sha256", JSON.stringify(artifact)) === evidence.gold_sha256,
-      "Gold digest, contract version or rows differ from the expected fixture",
+      "Gold digest, contract version, field types or rows differ from the expected fixture",
     );
     const page = await readMcp({
       action: "records",
