@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { workbook } from "./syntheticWorkbook";
+import { syntheticWorkbook } from "./syntheticWorkbook";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { processIngestionOperation } from "../processIngestionOperation";
@@ -94,7 +94,7 @@ suite("real shared-database ingestion lifecycle", () => {
     expect([...objects.keys()].some(k => k.endsWith("/result.json"))).toBe(false);
     await executeIngestionJob(actor, org, job.job_id as string, deps);
     expect((await processIngestionOperation(actor, input, deps)).dataset_id).toBe(job.dataset_id);
-    const inventoryFile = workbook({
+    const inventoryFile = syntheticWorkbook({
       North: [
         ["ID", "Amount"],
         ["N", "2"],

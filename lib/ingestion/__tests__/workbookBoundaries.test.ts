@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { strToU8, strFromU8, zipSync, unzipSync } from "fflate";
-import { workbook } from "./syntheticWorkbook";
+import { syntheticWorkbook } from "./syntheticWorkbook";
 import { runIngestionPipeline } from "../runIngestionPipeline";
 import { ingestionContractSchema } from "../ingestionContractSchema";
 import { INGESTION_MAX_ARTIFACT_BYTES } from "../const";
@@ -26,7 +26,7 @@ it("rejects inherited or unsupported format names at the portable boundary", asy
   }
 });
 it("rejects duplicate worksheet names before selecting a legacy or package tab", async () => {
-  const f = unzipSync(workbook(source));
+  const f = unzipSync(syntheticWorkbook(source));
   f["xl/workbook.xml"] = strToU8(
     strFromU8(f["xl/workbook.xml"]).replace('name="Notes"', 'name="Detail"'),
   );
@@ -37,7 +37,7 @@ it("rejects duplicate worksheet names before selecting a legacy or package tab",
     });
 });
 it("requires ignored worksheet parts to exist", async () => {
-  const f = unzipSync(workbook(source));
+  const f = unzipSync(syntheticWorkbook(source));
   delete f["xl/worksheets/sheet2.xml"];
   expect(await runIngestionPipeline(zipSync(f), "xlsx", contract)).toMatchObject({
     status: "rejected",
@@ -51,14 +51,14 @@ it("rejects repeated physical headers even when mapped by alias in a workbook pa
   });
   expect(
     await runIngestionPipeline(
-      workbook({ Detail: [["Source Item"], ["a"], ["Source Item"]] }),
+      syntheticWorkbook({ Detail: [["Source Item"], ["a"], ["Source Item"]] }),
       "xlsx",
       c,
     ),
   ).toMatchObject({ status: "rejected", issues: [{ code: "REPEATED_HEADER" }] });
 });
 it("retains legacy single-sheet string rows that happen to equal their headers", async () => {
-  const source = workbook({ Detail: [["Item"], ["Item"]] });
+  const source = syntheticWorkbook({ Detail: [["Item"], ["Item"]] });
   expect(await runIngestionPipeline(source, "xlsx", legacy)).toMatchObject({
     status: "ready",
     gold: { engine_version: "1", records: [{ item: "Item" }] },
@@ -86,7 +86,7 @@ it("counts the entire silver envelope including coverage before declaring a pack
     fields: [field, { name: "note", constant, type: "string" }],
     workbook: { sheets: [{ name: "Detail", role: "data" }, ...ignored] },
   });
-  const result = await runIngestionPipeline(workbook(tabs), "xlsx", c);
+  const result = await runIngestionPipeline(syntheticWorkbook(tabs), "xlsx", c);
   expect(result.status).toBe("rejected");
   expect(result.gold === null).toBe(true);
   expect(result.issues).toContainEqual({ code: "OUTPUT_SIZE_LIMIT" });

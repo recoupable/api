@@ -1,5 +1,5 @@
 import { hashIngestionValue } from "../hashIngestionValue";
-import { workbook } from "./syntheticWorkbook";
+import { syntheticWorkbook } from "./syntheticWorkbook";
 import { describe, expect, it } from "vitest";
 import { processIngestionOperation } from "../processIngestionOperation";
 import { executeIngestionJob } from "../executeIngestionJob";
@@ -53,7 +53,7 @@ function harness() {
 describe("ingestion operations", () => {
   it("pins package jobs to engine 2, preserves engine 1 retries, and refuses mismatched processing generations", async () => {
     const { deps, objects } = harness();
-    const bytes = workbook({ Detail: [["ID"], ["01"]], Notes: [["Example only"]] });
+    const bytes = syntheticWorkbook({ Detail: [["ID"], ["01"]], Notes: [["Example only"]] });
     const request = {
       ...input,
       idempotency_key: "package",

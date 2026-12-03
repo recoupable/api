@@ -4,7 +4,7 @@ import { workbookElements } from "./workbookElements";
 interface Cell {
   "@_r": string;
   "@_t"?: string;
-  v?: string;
+  v?: unknown;
   is?: unknown;
   f?: unknown;
 }
@@ -27,7 +27,13 @@ export function* readWorkbookCells(input: unknown, strings: string[]) {
     const positions = new Set<number>();
     for (const cell of workbookElements(row.c)) {
       const match = /^([A-Z]+)(\d+)$/.exec(cell["@_r"] ?? "");
-      if (!match || Number(match[2]) !== number || Object.hasOwn(cell, "f"))
+      const formula = Object.keys(cell).some(key => key === "f" || key.endsWith(":f"));
+      if (
+        !match ||
+        Number(match[2]) !== number ||
+        formula ||
+        (cell.v !== undefined && typeof cell.v !== "string")
+      )
         throw new Error("FORMULA_OR_CELL_INVALID");
       const column = [...match[1]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
       if (column >= INGESTION_MAX_COLUMNS || positions.has(column)) throw new Error("COLUMN_LIMIT");
@@ -35,7 +41,8 @@ export function* readWorkbookCells(input: unknown, strings: string[]) {
       const type = cell["@_t"];
       if (type && !["s", "inlineStr", "str", "n", "b", "d"].includes(type))
         throw new Error("CELL_TYPE_UNSUPPORTED");
-      let value = type === "inlineStr" ? readWorkbookText(cell.is) : String(cell.v ?? "");
+      let value =
+        type === "inlineStr" ? readWorkbookText(cell.is) : typeof cell.v === "string" ? cell.v : "";
       if (type === "s") {
         if (!/^\d+$/.test(value) || strings[Number(value)] === undefined)
           throw new Error("SHARED_STRING_INVALID");

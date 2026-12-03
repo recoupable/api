@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { workbook } from "./syntheticWorkbook";
+import { syntheticWorkbook } from "./syntheticWorkbook";
 import { ingestionContractSchema } from "../schemas";
 import { runIngestionPipeline } from "../runIngestionPipeline";
 
@@ -32,9 +32,39 @@ const tabs = {
   Notes: [["Warehouse instructions"]],
 };
 const run = (sheets: Record<string, string[][]>, contract: unknown = inventory) =>
-  runIngestionPipeline(workbook(sheets), "xlsx", ingestionContractSchema.parse(contract));
+  runIngestionPipeline(syntheticWorkbook(sheets), "xlsx", ingestionContractSchema.parse(contract));
 
 describe("declared workbook packages", () => {
+  it("preserves XML characters in sheet names and text and reads a total in column AA", async () => {
+    const item = `Research & "design" <prototype> 'A'`;
+    const bytes = syntheticWorkbook({
+      "R&D": [
+        ["Item", "Qty"],
+        [item, 3],
+      ],
+      Summary: [[...Array<string>(26).fill(""), 3]],
+    });
+    const contract = ingestionContractSchema.parse({
+      version: "r-and-d",
+      fields: [
+        { name: "item", source: "Item", type: "string" },
+        { name: "quantity", source: "Qty", type: "integer" },
+      ],
+      workbook: {
+        sheets: [
+          { name: "R&D", role: "data" },
+          { name: "Summary", role: "control", checks: [{ field: "quantity", cell: "AA1" }] },
+        ],
+      },
+    });
+    expect(await runIngestionPipeline(bytes, "xlsx", contract)).toMatchObject({
+      status: "ready",
+      gold: { records: [{ item, quantity: "3" }] },
+      silver: { records: [{ source_row: 2, source_sheet: "R&D" }] },
+      controls: [{ actual: "3", expected: "3", source_cell: "AA1", passed: true }],
+    });
+  });
+
   it("reads in contract order, reconciles a source cell and keeps exact sheet coverage", async () => {
     const result = await run(tabs);
     expect(result.status).toBe("ready");
@@ -218,7 +248,7 @@ describe("declared workbook packages", () => {
     ).toMatchObject({ status: "rejected", gold: null });
   });
   it("reconciles native scientific-number tokens in a control cell at subcent precision", async () => {
-    const bytes = workbook({
+    const bytes = syntheticWorkbook({
       Data: [["Quantity"], [0.0000001], [0.0000002]],
       Summary: [[0.0000003]],
     });
@@ -236,7 +266,10 @@ describe("declared workbook packages", () => {
       status: "ready",
       controls: [{ expected: "0.0000003", actual: "0.0000003", passed: true }],
     });
-    const invalid = workbook({ Data: [["Quantity"], [0.0000001]], Summary: [["1e999999"]] });
+    const invalid = syntheticWorkbook({
+      Data: [["Quantity"], [0.0000001]],
+      Summary: [["1e999999"]],
+    });
     expect(await runIngestionPipeline(invalid, "xlsx", c)).toMatchObject({
       status: "rejected",
       issues: [{ code: "CONTROL_CELL_INVALID" }],

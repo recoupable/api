@@ -9,10 +9,16 @@ export function readIngestionJson(
   contract: IngestionContract,
 ): SourceRow[] {
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
-  const jsonLines = text
-    .split(/\r?\n/)
-    .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line }) => line.trim());
+  const jsonLines: { line: string; number: number }[] = [];
+  if (format === "jsonl") {
+    let number = 0;
+    for (const [line] of text.matchAll(/[^\n]*\n|[^\n]+$/g)) {
+      number++;
+      if (!line.trim()) continue;
+      if (jsonLines.length === INGESTION_MAX_ROWS) throw new Error("RECORDS_INVALID");
+      jsonLines.push({ line, number });
+    }
+  }
   const parsed: unknown =
     format === "jsonl"
       ? jsonLines.map(({ line }) => json(line, undefined, n => n))
@@ -32,6 +38,8 @@ export function readIngestionJson(
     for (const [key, value] of Object.entries(item)) {
       if (value !== null && !["string", "boolean"].includes(typeof value))
         throw new Error("NESTED_VALUE_UNSUPPORTED");
+      if ([key, value].some(v => typeof v === "string" && (v.includes("\0") || !v.isWellFormed())))
+        throw new Error("TEXT_INVALID");
       values[key] = value === null ? null : String(value);
     }
     return { source_row: format === "jsonl" ? jsonLines[index].number : index + 1, values };

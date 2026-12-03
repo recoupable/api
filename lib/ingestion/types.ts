@@ -1,21 +1,23 @@
 import type { z } from "zod";
 import type { ingestionManifestSchema } from "./ingestionManifestSchema";
-import type { ingestionContractSchema, ingestionFormatSchema } from "./schemas";
+import type {
+  IngestionContract,
+  IngestionFormat,
+  SheetCoverage,
+  SourceRow,
+  Values,
+} from "./ingestionReaderTypes";
+export type {
+  IngestionContract,
+  IngestionFormat,
+  IngestionReader,
+  ReadSource,
+  SheetCoverage,
+  SourceControl,
+  SourceRow,
+  Values,
+} from "./ingestionReaderTypes";
 
-export type IngestionContract = z.infer<typeof ingestionContractSchema>;
-export type IngestionFormat = z.infer<typeof ingestionFormatSchema>;
-export type Values = Record<string, string | null>;
-export interface IngestionReader {
-  id: string;
-  version: string;
-  read(bytes: Uint8Array, contract: IngestionContract): SourceRow[] | Promise<SourceRow[]>;
-}
-export interface SourceRow {
-  source_row: number;
-  source_sheet?: string;
-  source_page?: number;
-  values: Values;
-}
 export interface IngestionIssue {
   code: string;
   row?: number;
@@ -27,23 +29,6 @@ export interface GoldArtifact {
   contract_version: string;
   records: Values[];
   field_types: Record<string, IngestionContract["fields"][number]["type"]>;
-}
-export type SheetCoverage =
-  | { name: string; role: "data"; rows_read: number }
-  | { name: string; role: "control" }
-  | { name: string; role: "ignore"; reason: string };
-export interface SourceControl {
-  field: string;
-  expected: string;
-  tolerance: string;
-  where: Record<string, string>;
-  source_sheet?: string;
-  source_cell?: string;
-}
-export interface ReadSource {
-  rows: SourceRow[];
-  controls?: SourceControl[];
-  sheets?: SheetCoverage[];
 }
 export interface PipelineEvidence {
   rows_read: number;
