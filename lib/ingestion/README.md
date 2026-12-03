@@ -187,7 +187,7 @@ Supply `INGESTION_QUALIFICATION_ORG`, `INGESTION_QUALIFICATION_MEMBER_KEY` and `
 node scripts/ingestion-qualification/run.mjs run <deployment-id> <40-character-commit>
 ```
 
-`run` submits the included synthetic inventory workbook over HTTP. Its two items have string identifiers and quantities 4 and 6 with a separate worksheet control of 10. It checks replay, source and gold digests, catalog rows, HTTP/MCP readback, and nonmember denials. A second contract adds an incompatible total of 11 and must produce a held result. Both synthetic jobs persist in the isolated preview. Repeating the command on the same deployment uses the same keys. Record the printed receipts with the release.
+`run` submits the included synthetic inventory workbook over HTTP. Its two items have string identifiers and quantities 4 and 6 with a separate worksheet control of 10. It checks replay, source and gold digests, catalog rows, HTTP/MCP readback, and nonmember denials. A second contract adds an incompatible total of 11 and must produce a held result. Both contracts use the same version label. Each HTTP and MCP receipt must return the independently pinned SHA-256 of its complete contract. Both synthetic jobs persist in the isolated preview. Repeating the command on the same deployment uses the same keys. Record the printed receipts with the release.
 
 Complete the release evidence separately for interrupted worker recovery (record the same job before and after recovery), effective bucket policies, Redis lease duration, and any enabled external destination. If the preview fails, turn off its flag and redeploy while retaining the failed receipts. Production enablement has its own deployment decision and readback.
 

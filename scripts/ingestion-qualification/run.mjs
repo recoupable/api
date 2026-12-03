@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { expected, fixture } from "./fixture.mjs";
+import { expected, expectedContractDigests, fixture } from "./fixture.mjs";
 import { resolvePreview } from "./preview.mjs";
 
 function check(condition, message) {
@@ -129,6 +129,10 @@ async function main() {
         "Stored original does not match the submitted workbook",
       );
       check(
+        evidence.contract_sha256 === expectedContractDigests[state],
+        "HTTP receipt does not match the complete submitted transformation contract",
+      );
+      check(
         evidence.controls.some(
           c =>
             c.source_sheet === "Summary" &&
@@ -139,8 +143,13 @@ async function main() {
         ),
         "Missing reconciled source control",
       );
+      const mcpEvidence = await readMcp({ action: "read", job_id: first.job_id });
       check(
-        isDeepStrictEqual(await readMcp({ action: "read", job_id: first.job_id }), evidence),
+        mcpEvidence.contract_sha256 === expectedContractDigests[state],
+        "MCP receipt does not match the complete submitted transformation contract",
+      );
+      check(
+        isDeepStrictEqual(mcpEvidence, evidence),
         "MCP and HTTP returned different completion receipts",
       );
       await http({ params, key: outsider, statuses: [403] });
@@ -193,6 +202,7 @@ async function main() {
           state,
           job: first.job_id,
           source: evidence.source_sha256,
+          contract: evidence.contract_sha256,
           gold: evidence.gold_sha256,
           engine: evidence.engine_version,
         }),
