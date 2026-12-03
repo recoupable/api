@@ -1,3 +1,5 @@
+import { hashIngestionValue } from "../hashIngestionValue";
+import { syntheticWorkbook } from "./syntheticWorkbook";
 import { describe, expect, it } from "vitest";
 import { processIngestionOperation } from "../processIngestionOperation";
 import { executeIngestionJob } from "../executeIngestionJob";
@@ -49,6 +51,94 @@ function harness() {
   };
 }
 describe("ingestion operations", () => {
+  it("pins package jobs to engine 2, preserves engine 1 retries, and refuses mismatched processing generations", async () => {
+    const { deps, objects } = harness();
+    const bytes = syntheticWorkbook({ Detail: [["ID"], ["01"]], Notes: [["Example only"]] });
+    const request = {
+      ...input,
+      idempotency_key: "package",
+      source: {
+        ...input.source,
+        filename: "book.xlsx",
+        format: "xlsx",
+        content_base64: Buffer.from(bytes).toString("base64"),
+      },
+      contract: {
+        ...input.contract,
+        workbook: {
+          sheets: [
+            { name: "Detail", role: "data" },
+            { name: "Notes", role: "ignore", reason: "Help" },
+          ],
+        },
+      },
+    };
+    for (const [args, version] of [
+      [input, "1"],
+      [request, "2"],
+    ] as const) {
+      const job = await processIngestionOperation(owner, args, deps);
+      const key = `account/${owner}/${job.job_id}/manifest.json`;
+      const raw = objects.get(key)!;
+      const saved = JSON.parse(Buffer.from(raw).toString());
+      expect(saved.engine_version).toBe(version);
+      objects.set(key, Buffer.from(JSON.stringify({ ...saved, engine_version: "99" })));
+      await expect(executeIngestionJob(owner, undefined, job.job_id, deps)).rejects.toThrow(
+        "Engine version unavailable",
+      );
+      objects.set(key, raw);
+      await executeIngestionJob(owner, undefined, job.job_id, deps);
+      const read = await processIngestionOperation(
+        owner,
+        { action: "read", job_id: job.job_id },
+        deps,
+      );
+      expect(read).toMatchObject({ status: "ready", engine_version: version });
+      expect(await processIngestionOperation(owner, args, deps)).toMatchObject({
+        job_id: job.job_id,
+        engine_version: version,
+        gold_sha256: read.gold_sha256,
+      });
+      const gold = await processIngestionOperation(
+        owner,
+        { action: "artifact", stage: "gold", job_id: job.job_id },
+        deps,
+      );
+      expect(gold.artifact).toMatchObject({ engine_version: version });
+      if (version === "1") {
+        expect(read).not.toHaveProperty("contract_sha256");
+        continue;
+      }
+      expect(read.contract_sha256).toBe(hashIngestionValue(saved.contract));
+      expect(read.contract_sha256).not.toBe(saved.input_sha256);
+      const marker = key.replace("/manifest.json", "/result.json");
+      const completion = JSON.parse(Buffer.from(objects.get(marker)!).toString());
+      for (const bad of [undefined, "0".repeat(64)]) {
+        objects.set(marker, Buffer.from(JSON.stringify({ ...completion, contract_sha256: bad })));
+        await expect(
+          processIngestionOperation(owner, { action: "read", job_id: job.job_id }, deps),
+        ).rejects.toThrow("Invalid ingestion completion");
+      }
+      objects.set(marker, Buffer.from(JSON.stringify(completion)));
+      const remapped = {
+        ...request,
+        idempotency_key: "package-changed",
+        contract: {
+          ...request.contract,
+          fields: [{ name: "identifier", source: "ID", type: "string" }],
+        },
+      };
+      const next = await processIngestionOperation(owner, remapped, deps);
+      await executeIngestionJob(owner, undefined, next.job_id, deps);
+      const changed = await processIngestionOperation(
+        owner,
+        { action: "read", job_id: next.job_id },
+        deps,
+      );
+      expect(changed.source_sha256).toBe(read.source_sha256);
+      expect(changed.contract_sha256).not.toBe(read.contract_sha256);
+    }
+  });
   it("refuses noncanonical base64 and oversized decoded sources before capture", async () => {
     const { deps, objects } = harness();
     await expect(

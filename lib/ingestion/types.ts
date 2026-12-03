@@ -1,19 +1,27 @@
 import type { z } from "zod";
 import type { ingestionManifestSchema } from "./ingestionManifestSchema";
-import type { ingestionContractSchema, ingestionFormatSchema } from "./schemas";
+import type {
+  IngestionContract,
+  IngestionFormat,
+  SheetCoverage,
+  SourceRow,
+  Values,
+} from "./ingestionReaderTypes";
+export type {
+  IngestionContract,
+  IngestionFormat,
+  IngestionReader,
+  ReadSource,
+  SheetCoverage,
+  SourceControl,
+  SourceRow,
+  Values,
+} from "./ingestionReaderTypes";
 
-export type IngestionContract = z.infer<typeof ingestionContractSchema>;
-export type IngestionFormat = z.infer<typeof ingestionFormatSchema>;
-export type Values = Record<string, string | null>;
-export interface SourceRow {
-  source_row: number;
-  source_sheet?: string;
-  source_page?: number;
-  values: Values;
-}
 export interface IngestionIssue {
   code: string;
   row?: number;
+  source_sheet?: string;
   field?: string;
 }
 export interface GoldArtifact {
@@ -24,8 +32,15 @@ export interface GoldArtifact {
 }
 export interface PipelineEvidence {
   rows_read: number;
-  silver: { records: SourceRow[] };
-  controls: { field: string; expected: string; actual: string; passed: boolean }[];
+  silver: { records: SourceRow[]; sheets?: SheetCoverage[] };
+  controls: {
+    field: string;
+    expected: string;
+    actual: string;
+    passed: boolean;
+    source_sheet?: string;
+    source_cell?: string;
+  }[];
   issues: IngestionIssue[];
   issue_count: number;
 }

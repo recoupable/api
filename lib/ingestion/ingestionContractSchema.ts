@@ -1,3 +1,5 @@
+import { validateWorkbookMapping } from "./validateWorkbookMapping";
+import { ingestionWorkbookSchema } from "./ingestionWorkbookSchema";
 import { z } from "zod";
 import {
   ingestionColumnNameSchema as name,
@@ -9,6 +11,7 @@ export const ingestionContractSchema = z
     version: z.string().min(1).max(100),
     fields: z.array(field).min(1).max(100),
     business_keys: z.array(name).max(20).default([]),
+    workbook: ingestionWorkbookSchema.optional(),
     sheet: z.string().min(1).max(200).optional(),
     header_row: z.number().int().min(1).max(1000).default(1),
     records_path: z.array(z.string().min(1).max(100)).max(10).default([]),
@@ -49,9 +52,14 @@ export const ingestionContractSchema = z
       new Set(c.ignored_columns).size !== c.ignored_columns.length
     )
       ctx.addIssue({ code: "custom", message: "Ignored columns cannot be mapped or duplicated" });
+    const sheetChecks = (c.workbook?.sheets ?? []).flatMap(s =>
+      s.role === "control" ? s.checks : [],
+    );
+    validateWorkbookMapping(c, sources, c.controls.length + sheetChecks.length, ctx);
+    const controls = [...c.controls, ...sheetChecks];
     const references = [
       ...c.business_keys,
-      ...c.controls.flatMap(r => [r.field, ...Object.keys(r.where)]),
+      ...controls.flatMap(r => [r.field, ...Object.keys(r.where)]),
       ...(c.aggregate?.group_by ?? []),
       ...(c.aggregate?.sums ?? []),
     ];
@@ -60,7 +68,7 @@ export const ingestionContractSchema = z
     const numeric = (n: string) =>
       c.fields.some(f => f.name === n && ["decimal", "integer"].includes(f.type));
     if (
-      c.controls.some(r => !numeric(r.field) || r.tolerance.startsWith("-")) ||
+      controls.some(r => !numeric(r.field) || r.tolerance.startsWith("-")) ||
       c.aggregate?.sums.some(n => !numeric(n))
     )
       ctx.addIssue({
