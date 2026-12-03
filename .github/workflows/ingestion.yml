@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "lib/ingestion/**"
+      - "packages/ingestion/**"
       - "lib/supabase/ingestion_imports/**"
       - "types/database.types.ts"
       - "lib/mcp/tools/ingestion/**"
@@ -20,6 +21,7 @@ on:
     branches: [main]
     paths:
       - "lib/ingestion/**"
+      - "packages/ingestion/**"
       - "lib/supabase/ingestion_imports/**"
       - "types/database.types.ts"
       - "lib/mcp/tools/ingestion/**"
@@ -72,3 +74,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck:ingestion
       - run: pnpm test:ingestion
+      - name: Verify the standalone ingestion tarball in a clean consumer
+        if: matrix.postgres == 17
+        run: pnpm test:ingestion-package

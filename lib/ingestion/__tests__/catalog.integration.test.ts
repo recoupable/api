@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { workbook } from "./syntheticWorkbook";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { processIngestionOperation } from "../processIngestionOperation";
@@ -93,6 +94,70 @@ suite("real shared-database ingestion lifecycle", () => {
     expect([...objects.keys()].some(k => k.endsWith("/result.json"))).toBe(false);
     await executeIngestionJob(actor, org, job.job_id as string, deps);
     expect((await processIngestionOperation(actor, input, deps)).dataset_id).toBe(job.dataset_id);
+    const inventoryFile = workbook({
+      North: [
+        ["ID", "Amount"],
+        ["N", "2"],
+      ],
+      South: [
+        ["ID", "Amount"],
+        ["S", "3"],
+      ],
+      Total: [["All", "5"]],
+    });
+    const packageJob = await processIngestionOperation(
+      actor,
+      {
+        ...input,
+        idempotency_key: "two-locations",
+        dataset_id: job.dataset_id,
+        source: {
+          kind: "inline",
+          filename: "stocks.xlsx",
+          format: "xlsx",
+          content_base64: Buffer.from(inventoryFile).toString("base64"),
+        },
+        contract: {
+          ...input.contract,
+          version: "warehouse-v2",
+          controls: [],
+          workbook: {
+            sheets: [
+              { name: "North", role: "data" },
+              { name: "South", role: "data" },
+              { name: "Total", role: "control", checks: [{ field: "amount", cell: "B1" }] },
+            ],
+          },
+        },
+      },
+      deps,
+    );
+    await executeIngestionJob(actor, org, packageJob.job_id, deps);
+    const packageResult = await processIngestionOperation(
+      actor,
+      { action: "read", job_id: packageJob.job_id, organization_id: org },
+      deps,
+    );
+    expect(packageResult).toMatchObject({
+      status: "ready",
+      engine_version: "2",
+      rows_output: 2,
+      controls: [{ source_sheet: "Total", source_cell: "B1", actual: "5" }],
+    });
+    const packagePage = await processIngestionOperation(
+      actor,
+      {
+        action: "records",
+        organization_id: org,
+        dataset_id: job.dataset_id,
+        job_id: packageJob.job_id,
+      },
+      deps,
+    );
+    expect(packagePage.records).toEqual([
+      { row_number: 1, record: { id: "N", amount: "2" } },
+      { row_number: 2, record: { id: "S", amount: "3" } },
+    ]);
     const page = await processIngestionOperation(
       actor,
       { action: "records", organization_id: org, dataset_id: job.dataset_id, job_id: job.job_id },

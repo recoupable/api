@@ -11,6 +11,7 @@ const evidence = z.strictObject({
     .array(
       z.strictObject({
         code: z.string().min(1).max(64),
+        source_sheet: z.string().min(1).max(200).optional(),
         row: z.number().int().positive().optional(),
         field: ingestionColumnNameSchema.optional(),
       }),
@@ -25,6 +26,8 @@ const evidence = z.strictObject({
         expected: z.string().max(100),
         actual: z.string().max(1000),
         passed: z.boolean(),
+        source_sheet: z.string().min(1).max(200).optional(),
+        source_cell: z.string().max(9).optional(),
       }),
     )
     .max(100),

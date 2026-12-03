@@ -11,7 +11,7 @@ Organization-owned imports can also store queryable gold rows in Recoup's existi
 - **Gold:** business-ready detail or explicit grouped sums, with field types and contract/engine versions. Only a job with no blocking issues produces gold.
 - **Delivery:** explicit selection of an exact gold digest and a configured destination. Rows and the durable delivery receipt commit together in the destination database.
 
-A job manifest links the source digest and immutable processing contract. The completion marker links the silver and gold byte digests. Stage objects are create-only; conflicting retries cannot replace earlier artifacts. Changes to bytes, mappings or rules require a new idempotency key. Future engine behavior changes must bump `INGESTION_ENGINE_VERSION` so an older unfinished job cannot silently run a different processor.
+A job manifest links the source digest and immutable processing contract. The completion marker links the silver and gold byte digests. Stage objects are create-only; conflicting retries cannot replace earlier artifacts. Changes to bytes, mappings or rules require a new idempotency key. The manifest pins the engine generation. Existing single-source contracts continue to select engine 1, including retries of previously queued jobs. An explicit workbook package selects engine 2. A worker refuses a manifest that names an unsupported engine for its contract.
 
 `ready` means the declared parsing/validation contract passed. It does not establish financial definitions, provider completeness, rights, ownership or business approval. `held` keeps silver and issues but has no gold. `rejected` retains the original with a reader/limit error. Review a held job, change its explicit contract and create a new version; there is no automatic schema alteration or silent dropping of bad rows.
 
@@ -90,7 +90,7 @@ Only ready, integrity-checked gold can be delivered. The destination must be con
 | --- | --- |
 | CSV/TSV | UTF-8, quoted multiline records, explicit delimiter/header row, strict widths and unique headers |
 | JSON/JSONL | Array records or an explicit `records_path`; lossless numeric tokens; nested cell values rejected |
-| XLSX | Native XML text/numeric tokens, shared strings, explicit sheet selection for multi-sheet workbooks, actual source row coordinates; formulas rejected |
+| XLSX | Native XML text/numeric tokens, shared strings, explicit single-sheet selection or a declared workbook package, actual source row coordinates. Selected sheets reject formulas |
 | PDF | Native text using an explicit reviewed `text_table: { review_ref, separator }`; page coordinates retained; any blank/unextracted page, repeated header or newline separator requires correction/review rather than silently losing rows |
 
 `text_table.review_ref` records the caller's declaration that the literal PDF layout was reviewed; Recoup does not verify it against an approval registry. PDF `source_row` is a cumulative nonempty text-line ordinal, accompanied by `source_page` in silver; it is not a physical line number on that page.
@@ -104,6 +104,32 @@ Every source column must be mapped or named in `ignored_columns`. Any repeated b
 Controls require at least one matching record, even for an expected zero. Normalized output expansion is bounded incrementally before whole-artifact serialization.
 
 Optional `aggregate: { group_by: ["currency"], sums: ["amount"] }` produces grouped gold with exact sums. Null sums hold publication. There are no arbitrary code execution, SQL transforms, implicit joins, currency conversions, ownership inference, deduplication by apparent income or automatic deletes. Extend readers and transformations behind their own tests/contracts.
+
+## Workbook packages
+
+Use `contract.workbook.sheets` to combine detail tabs into one dataset and reconcile it against totals printed elsewhere in the same workbook. A package declares each worksheet exactly once, including hidden sheets. Data sheets load in the contract's order. An undeclared or missing worksheet rejects the package. A control mismatch or business key repeated across tabs holds the complete output.
+
+```json
+{
+  "version": "inventory-1",
+  "fields": [
+    { "name": "sku", "source": "SKU", "type": "string" },
+    { "name": "units", "source": "Units", "type": "integer" }
+  ],
+  "workbook": {
+    "sheets": [
+      { "name": "East", "role": "data", "header_row": 2, "columns": { "Shipped": "Units" } },
+      { "name": "West", "role": "data" },
+      { "name": "Summary", "role": "control", "checks": [{ "cell": "B2", "field": "units" }] },
+      { "name": "Notes", "role": "ignore", "reason": "Instructions for warehouse staff" }
+    ]
+  }
+}
+```
+
+Per-sheet `columns` renames physical headers to the shared source names in `fields` or `ignored_columns`. Names and case must match. Record limits and business keys apply across the workbook. Silver retains sheet coverage, ignored reasons and original row coordinates. Control sheets supply literal decimal values at explicit cells, with optional `where` and `tolerance` using the same rules as fixed controls. Their rows are excluded from detail. Completion evidence identifies each source control's worksheet and cell. A data sheet containing only its header contributes zero rows.
+
+For a standalone Node consumer, see the [portable ingestion package](../../packages/ingestion/README.md). Trusted local readers can emit source rows for the same validation pipeline. Their IDs and versions are recorded in ready output. The hosted service offers its built-in, versioned readers.
 
 ## Configured JSON source
 

@@ -1,20 +1,23 @@
+import { getIngestionEngineVersion } from "./getIngestionEngineVersion";
 import Decimal from "decimal.js";
 import { readIngestionRows } from "./readIngestionRows";
 import { normalizeIngestionValue } from "./normalizeIngestionValue";
-import { ingestionContractSchema } from "./schemas";
-import { INGESTION_ENGINE_VERSION, INGESTION_MAX_ARTIFACT_BYTES } from "./const";
+import { ingestionContractSchema } from "./ingestionContractSchema";
+import { INGESTION_MAX_ARTIFACT_BYTES } from "./const";
 import type {
   IngestionContract,
   IngestionFormat,
+  IngestionReader,
   PipelineResult,
   SourceRow,
+  SourceControl,
   Values,
 } from "./types";
 
 /** Produce immutable silver and eligible gold; no financial rows are silently discarded. */
 export async function runIngestionPipeline(
   bytes: Uint8Array,
-  format: IngestionFormat,
+  format: IngestionFormat | IngestionReader,
   input: IngestionContract,
 ): Promise<PipelineResult> {
   const contract = ingestionContractSchema.parse(input);
@@ -32,8 +35,12 @@ export async function runIngestionPipeline(
     if (result.issues.length < 1000) result.issues.push(value);
   };
   let rows: SourceRow[];
+  const controls: SourceControl[] = [...contract.controls];
   try {
-    rows = await readIngestionRows(bytes, format, contract);
+    const read = await readIngestionRows(bytes, format, contract);
+    rows = read.rows;
+    if (read.sheets) result.silver.sheets = read.sheets;
+    if (read.controls) controls.push(...read.controls);
   } catch (error) {
     const code =
       error instanceof Error && /^[A-Z_]{1,64}$/.test(error.message)
@@ -54,8 +61,11 @@ export async function runIngestionPipeline(
   ]);
   const keys = new Set<string>();
   for (const row of rows) {
+    const location = contract.workbook
+      ? { row: row.source_row, source_sheet: row.source_sheet }
+      : { row: row.source_row };
     if (Object.keys(row.values).some(k => !expected.has(k)))
-      issue({ code: "UNMAPPED_COLUMN", row: row.source_row });
+      issue({ code: "UNMAPPED_COLUMN", ...location });
     const values: Values = Object.create(null);
     for (const field of contract.fields) {
       try {
@@ -68,7 +78,7 @@ export async function runIngestionPipeline(
       } catch {
         issue({
           code: "VALUE_INVALID_OR_MISSING",
-          row: row.source_row,
+          ...location,
           field: field.name,
         });
       }
@@ -78,9 +88,9 @@ export async function runIngestionPipeline(
       contract.business_keys.every(k => values[k] !== undefined && values[k] !== null)
     ) {
       const key = JSON.stringify(contract.business_keys.map(k => values[k]));
-      if (keys.has(key)) issue({ code: "DUPLICATE_KEY", row: row.source_row });
+      if (keys.has(key)) issue({ code: "DUPLICATE_KEY", ...location });
       keys.add(key);
-    } else if (contract.business_keys.length) issue({ code: "KEY_REQUIRED", row: row.source_row });
+    } else if (contract.business_keys.length) issue({ code: "KEY_REQUIRED", ...location });
     const normalized = { ...row, values };
     outputBytes += Buffer.byteLength(JSON.stringify(normalized)) + 1;
     if (outputBytes > INGESTION_MAX_ARTIFACT_BYTES - 1024) {
@@ -90,7 +100,7 @@ export async function runIngestionPipeline(
     }
     result.silver.records.push(normalized);
   }
-  for (const control of contract.controls) {
+  for (const control of controls) {
     const records = result.silver.records.filter(r =>
       Object.entries(control.where).every(([k, v]) => r.values[k] === v),
     );
@@ -100,7 +110,15 @@ export async function runIngestionPipeline(
       ? values.reduce((n, value) => n.plus(value!), new D(0)).toFixed()
       : "unavailable";
     const passed = valid && new D(actual).minus(control.expected).abs().lte(control.tolerance);
-    result.controls.push({ field: control.field, expected: control.expected, actual, passed });
+    result.controls.push({
+      field: control.field,
+      expected: control.expected,
+      actual,
+      passed,
+      ...(control.source_sheet
+        ? { source_sheet: control.source_sheet, source_cell: control.source_cell }
+        : {}),
+    });
     if (!passed) issue({ code: "CONTROL_FAILED", field: control.field });
   }
   if (result.issues.length) {
@@ -132,7 +150,10 @@ export async function runIngestionPipeline(
     ...result,
     status: "ready",
     gold: {
-      engine_version: INGESTION_ENGINE_VERSION,
+      engine_version:
+        typeof format === "string"
+          ? getIngestionEngineVersion(contract)
+          : `1/${format.id}@${format.version}`,
       contract_version: contract.version,
       records,
       field_types: Object.fromEntries(
