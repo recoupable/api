@@ -4,7 +4,8 @@ import { hashIngestionBytes } from "./hashIngestionBytes";
 import { readIngestionCompletion } from "./readIngestionCompletion";
 import { readIngestionManifest } from "./readIngestionManifest";
 import { writeIngestionArtifact } from "./writeIngestionArtifact";
-import { INGESTION_ENGINE_VERSION, INGESTION_MAX_BYTES } from "./const";
+import { getIngestionEngineVersion } from "./getIngestionEngineVersion";
+import { INGESTION_MAX_BYTES } from "./const";
 import type { GoldArtifact, IngestionDependencies, IngestionManifest } from "./types";
 
 /** Shared HTTP/MCP operations. All storage and destination calls use an authenticated scope. */
@@ -33,7 +34,7 @@ export async function processIngestionOperation(
     const fingerprint = hashIngestionValue({
       source: args.source,
       contract: args.contract,
-      engine_version: INGESTION_ENGINE_VERSION,
+      engine_version: getIngestionEngineVersion(args.contract),
       ...(args.dataset_id ? { dataset_id: args.dataset_id.toLowerCase() } : {}),
     });
     let saved = await deps.store.read(`${prefix}/manifest.json`);
@@ -61,7 +62,7 @@ export async function processIngestionOperation(
         job_id: jobId,
         ...(args.dataset_id ? { dataset_id: args.dataset_id.toLowerCase() } : {}),
         input_sha256: fingerprint,
-        engine_version: INGESTION_ENGINE_VERSION,
+        engine_version: getIngestionEngineVersion(args.contract),
         scope,
         format: source.format,
         filename: source.filename,

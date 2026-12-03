@@ -1,8 +1,10 @@
+import { hashIngestionValue } from "./hashIngestionValue";
 import { readIngestionManifest } from "./readIngestionManifest";
 import { runIngestionPipeline } from "./runIngestionPipeline";
 import { hashIngestionBytes } from "./hashIngestionBytes";
 import { writeIngestionArtifact } from "./writeIngestionArtifact";
-import { INGESTION_ENGINE_VERSION, INGESTION_MAX_ARTIFACT_BYTES } from "./const";
+import { getIngestionEngineVersion } from "./getIngestionEngineVersion";
+import { INGESTION_MAX_ARTIFACT_BYTES } from "./const";
 import type { IngestionDependencies } from "./types";
 
 /** Durable processing entry point: originals first, artifacts next, completion marker last. */
@@ -17,7 +19,7 @@ export async function executeIngestionJob(
   const prefix = `${scope}/${jobId}`;
   if (await deps.store.read(`${prefix}/result.json`)) return;
   if (organization) await deps.catalog(actor, scope.split("/")[1], "register", { manifest });
-  if (manifest.engine_version !== INGESTION_ENGINE_VERSION)
+  if (manifest.engine_version !== getIngestionEngineVersion(manifest.contract))
     throw new Error("Engine version unavailable");
   const bronze = await deps.store.read(manifest.bronze_key);
   if (!bronze || hashIngestionBytes(bronze) !== manifest.bronze_sha256)
@@ -50,6 +52,9 @@ export async function executeIngestionJob(
     job_id: jobId,
     status: processed.status,
     engine_version: manifest.engine_version,
+    ...(manifest.engine_version === "2"
+      ? { contract_sha256: hashIngestionValue(manifest.contract) }
+      : {}),
     source_sha256: manifest.bronze_sha256,
     rows_read: rowsRead,
     rows_output: processed.gold?.records.length ?? 0,
