@@ -171,6 +171,26 @@ The adapter locks each delivery, checks its existing receipt, validates target c
 
 ## Verification and extension
 
+### Hosted qualification
+
+Run the [synthetic qualification check](../../scripts/ingestion-qualification/run.mjs) against a ready Recoup API **preview**. It obtains the immutable preview hostname and commit from Vercel. The Vercel CLI must be signed in to the `recoup` team. Install the API dependencies first.
+
+```sh
+node scripts/ingestion-qualification/run.mjs check <deployment-id> <40-character-commit>
+```
+
+`check` reads the unauthenticated gate and cache policy. To exercise the worker, deploy the accepted modular core revision with its v2 workbook contract. Use an isolated preview database and private bucket, run both catalog migrations in order, verify the service-only rate counter and the preview’s Redis lease storage, and set `INGESTION_ENABLED=true` for this preview. A preview pointed at production services is unsuitable for this exercise.
+
+Supply `INGESTION_QUALIFICATION_ORG`, `INGESTION_QUALIFICATION_MEMBER_KEY` and `INGESTION_QUALIFICATION_NONMEMBER_KEY` through the environment. Use a dedicated synthetic organization and ordinary API keys for two distinct accounts. Only the member belongs to the organization. For a Vercel-protected preview, optionally supply `INGESTION_QUALIFICATION_VERCEL_BYPASS` for that preview. The standard MCP session uses the member’s API key as its bearer credential. Delegated OAuth does not expose ingestion.
+
+```sh
+node scripts/ingestion-qualification/run.mjs run <deployment-id> <40-character-commit>
+```
+
+`run` submits the included synthetic inventory workbook over HTTP. Its two items have string identifiers and quantities 4 and 6 with a separate worksheet control of 10. It checks replay, source and gold digests, catalog rows, HTTP/MCP readback, and nonmember denials. A second contract adds an incompatible total of 11 and must produce a held result. Both synthetic jobs persist in the isolated preview. Repeating the command on the same deployment uses the same keys. Record the printed receipts with the release.
+
+Complete the release evidence separately for interrupted worker recovery (record the same job before and after recovery), effective bucket policies, Redis lease duration, and any enabled external destination. If the preview fails, turn off its flag and redeploy while retaining the failed receipts. Production enablement has its own deployment decision and readback.
+
 ```sh
 pnpm exec vitest run lib/ingestion/__tests__
 pnpm typecheck:ingestion
