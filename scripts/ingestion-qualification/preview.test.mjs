@@ -23,6 +23,7 @@ test("refuses production, stale code and unrelated hosts before sending credenti
     { id: "dpl_somewhere_else" },
     { meta: { ...deployment.meta, githubCommitSha: "2".repeat(40) } },
     { meta: { ...deployment.meta, githubCommitOrg: "other" } },
+    { meta: { ...deployment.meta, githubCommitRepo: "other" } },
     { url: "api-example01-recoup.vercel.app.invalid" },
   ]) {
     assert.throws(() => verifyPreview({ ...deployment, ...change }, deployment.id, sha));
