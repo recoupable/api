@@ -63,6 +63,10 @@ describe("private artifact storage", () => {
       },
     });
     await expect(readIngestionObject("key")).rejects.toThrow("Ingestion storage read failed");
+    mocks.download.mockResolvedValue({
+      error: { originalError: Response.json({ statusCode: "404" }, { status: 404 }) },
+    });
+    expect(await readIngestionObject("key")).toBeNull();
     for (const statusCode of ["403", "500", "AccessDenied", "NoSuchBucket"]) {
       mocks.download.mockResolvedValue({ error: { statusCode } });
       await expect(readIngestionObject("key")).rejects.toThrow();
