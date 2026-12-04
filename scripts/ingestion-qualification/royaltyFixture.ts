@@ -1,19 +1,6 @@
-import { syntheticWorkbook } from "../../lib/ingestion/__tests__/syntheticWorkbook.ts";
+import { readFileSync } from "node:fs";
 
-export const statement = syntheticWorkbook({
-  Digital: [
-    ["Account", "Line", "Amount"],
-    ["001", "D-01", "90.004"],
-  ],
-  Physical: [
-    ["Account", "Line", "Net royalty"],
-    ["001", "P-01", "9.996"],
-  ],
-  Summary: [
-    ["Reported account", "001"],
-    ["Reported total", "100.00"],
-  ],
-});
+export const statement = readFileSync(new URL("./synthetic-royalty.xlsx", import.meta.url));
 
 export const contract = {
   version: "synthetic-royalty-1",
