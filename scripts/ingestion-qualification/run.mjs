@@ -1,5 +1,6 @@
 import { check } from "./check.mjs";
 import { connectIngestionMcp } from "./connectIngestionMcp.mjs";
+import { qualifyRoyalty } from "./qualifyRoyalty.mjs";
 import { qualifyWorkbook } from "./qualifyWorkbook.ts";
 import { requestIngestionHttp } from "./requestIngestionHttp.mjs";
 import { resolvePreview } from "./resolvePreview.mjs";
@@ -7,8 +8,8 @@ import { resolvePreview } from "./resolvePreview.mjs";
 async function main() {
   const [mode, deployment, commit] = process.argv.slice(2);
   check(
-    ["check", "run"].includes(mode) && deployment && commit,
-    "Usage: node scripts/ingestion-qualification/run.mjs <check|run> <deployment ID> <commit SHA>",
+    ["check", "run", "royalty"].includes(mode) && deployment && commit,
+    "Usage: node scripts/ingestion-qualification/run.mjs <check|run|royalty> <deployment ID> <commit SHA>",
   );
   const origin = resolvePreview(deployment, commit);
   const previewHeaders = {};
@@ -49,6 +50,20 @@ async function main() {
     try {
       await member.read({ action: "datasets", limit: 1 });
       await nonmember.expectDenied({ action: "datasets", limit: 1 });
+      if (mode === "royalty") {
+        await qualifyRoyalty({
+          deployment,
+          commit,
+          organization,
+          query,
+          key,
+          http,
+          readMcp: member.read,
+          outsider,
+          expectDenied: nonmember.expectDenied,
+        });
+        return;
+      }
       for (const state of ["ready", "held"]) {
         await qualifyWorkbook({
           state,

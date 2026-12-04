@@ -2,6 +2,7 @@
 export { hashIngestionBytes } from "./hashIngestionBytes";
 export { hashIngestionValue } from "./hashIngestionValue";
 export { ingestionContractSchema } from "./ingestionContractSchema";
+export { inspectIngestionWorkbook } from "./inspectIngestionWorkbook";
 export { runIngestionPipeline } from "./runIngestionPipeline";
 export type {
   IngestionContract,
