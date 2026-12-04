@@ -1,0 +1,619 @@
+{
+  "tools": [
+    {
+      "name": "search",
+      "title": "Find Recoup operations and skills",
+      "description": "Find permitted operations and workflow guides by topic or exact ID. Use {} to list guides, cursor to page, or skill and optional file to read a guide or supporting file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "skill": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,64}$"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "maxProperties": 1,
+            "properties": {
+              "skill": false,
+              "file": false
+            }
+          },
+          {
+            "required": [
+              "skill"
+            ],
+            "properties": {
+              "query": false,
+              "id": false,
+              "cursor": false
+            }
+          }
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "effect": {
+                  "enum": [
+                    "read",
+                    "write"
+                  ]
+                },
+                "detail": {
+                  "type": "object",
+                  "description": "Requested operation contract or example."
+                },
+                "skill": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{1,64}$"
+                }
+              },
+              "required": [
+                "summary"
+              ],
+              "additionalProperties": false,
+              "if": {
+                "required": [
+                  "skill"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "id": false,
+                  "effect": false,
+                  "detail": false
+                }
+              },
+              "else": {
+                "required": [
+                  "id",
+                  "effect"
+                ]
+              }
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "guide": {
+            "type": "object",
+            "properties": {
+              "skill": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{1,64}$"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "skill",
+              "file"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "required": [
+            "guide"
+          ]
+        },
+        "then": {
+          "properties": {
+            "items": false,
+            "nextCursor": false
+          }
+        },
+        "else": {
+          "required": [
+            "items"
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "execute",
+      "title": "Run Recoup account operations",
+      "description": "Run async (recoup, params) as the signed-in account. Use a stable run requestKey and recoup.read(id,args) or recoup.act(id,args,{requestKey}) with a stable key per effect. Actions may immediately change data or contact others. The API enforces permissions and approvals. A requestKey or runId alone retrieves status. With runId, resume:true completes an API-approved step if needed and continues a safe checkpoint.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "resume": {
+            "const": true
+          }
+        },
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "source",
+              "revision",
+              "requestKey"
+            ],
+            "properties": {
+              "runId": false,
+              "resume": false
+            }
+          },
+          {
+            "required": [
+              "requestKey"
+            ],
+            "properties": {
+              "source": false,
+              "params": false,
+              "revision": false,
+              "runId": false,
+              "resume": false
+            }
+          },
+          {
+            "required": [
+              "runId"
+            ],
+            "properties": {
+              "source": false,
+              "params": false,
+              "revision": false,
+              "requestKey": false
+            }
+          }
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial",
+              "approval_required",
+              "denied",
+              "expired",
+              "accepted",
+              "running",
+              "succeeded",
+              "failed",
+              "unknown_outcome",
+              "canceled"
+            ]
+          },
+          "value": {},
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "retry": {
+                "enum": [
+                  "narrow",
+                  "rediscover",
+                  "reconnect",
+                  "reconcile",
+                  "backoff",
+                  "never"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "retry"
+            ],
+            "additionalProperties": false
+          },
+          "approvalUrl": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "state",
+          "traceId",
+          "truncated",
+          "runId"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "enum": [
+                    "denied",
+                    "expired",
+                    "failed",
+                    "unknown_outcome"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "enum": [
+                    "approval_required"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "approvalUrl"
+              ]
+            },
+            "else": {
+              "properties": {
+                "approvalUrl": false
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "complete"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "truncated": {
+                  "const": false
+                }
+              },
+              "required": [
+                "value"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "truncated": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "state": {
+                  "const": "partial"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "readOnlyExecute": {
+    "title": "Run a Recoup read",
+    "description": "Run async (recoup, params) using recoup.read(id, args) and return bounded JSON. A runId reads an authorized receipt.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "source",
+            "revision"
+          ],
+          "properties": {
+            "runId": false
+          }
+        },
+        {
+          "required": [
+            "runId"
+          ],
+          "properties": {
+            "source": false,
+            "revision": false,
+            "params": false
+          }
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "complete",
+            "partial",
+            "accepted",
+            "running",
+            "succeeded",
+            "failed",
+            "canceled"
+          ]
+        },
+        "value": {},
+        "runId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "traceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "retry": {
+              "enum": [
+                "narrow",
+                "rediscover",
+                "reconnect",
+                "reconcile",
+                "backoff",
+                "never"
+              ]
+            }
+          },
+          "required": [
+            "code",
+            "retry"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "state",
+        "traceId",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "accepted",
+                  "running"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "runId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "failed"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "error"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "truncated": {
+                "const": false
+              }
+            },
+            "required": [
+              "value"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "truncated": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "state": {
+                "const": "partial"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "actRequest": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "args": {
+        "type": "object"
+      },
+      "options": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          }
+        },
+        "required": [
+          "requestKey"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "args",
+      "options"
+    ],
+    "additionalProperties": false
+  }
+}
