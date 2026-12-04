@@ -8,6 +8,8 @@ export default defineConfig({
       "scripts/mcp-oauth/**/*.test.ts",
       "lib/oauth/**/*.test.ts",
       "lib/mcp/oauth/**/*.test.ts",
+      "app/mcp/code/**/*.test.ts",
+      "lib/mcp/codeMode/**/*.test.ts",
       "lib/privy/__tests__/getVerifiedOAuthIdentity.test.ts",
       "lib/supabase/oauth_account_identities/**/*.test.ts",
       "lib/supabase/oauth_provider_artifacts/**/*.test.ts",
