@@ -59,6 +59,8 @@ async function main() {
           key,
           http,
           readMcp: member.read,
+          outsider,
+          expectDenied: nonmember.expectDenied,
         });
         return;
       }

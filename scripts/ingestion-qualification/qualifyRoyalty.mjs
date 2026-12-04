@@ -12,6 +12,8 @@ export async function qualifyRoyalty({
   key,
   http,
   readMcp,
+  outsider,
+  expectDenied,
 }) {
   const body = {
     action: "create",
@@ -56,6 +58,8 @@ export async function qualifyRoyalty({
     isDeepStrictEqual(await readMcp({ action: "read", job_id }), receipt),
     "MCP returned a different completion receipt",
   );
+  await http({ params, key: outsider, statuses: [403] });
+  await expectDenied({ action: "read", job_id });
   const { artifact } = await readMcp({ action: "artifact", job_id, stage: "gold" });
   check(
     artifact.contract_version === contract.version &&

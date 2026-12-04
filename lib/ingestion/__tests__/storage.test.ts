@@ -46,7 +46,24 @@ describe("private artifact storage", () => {
   it("distinguishes missing objects from denied or unavailable reads", async () => {
     mocks.download.mockResolvedValue({ error: { statusCode: "404" } });
     expect(await readIngestionObject("key")).toBeNull();
-    for (const statusCode of ["403", "500"]) {
+    mocks.download.mockResolvedValue({ error: { status: 400, statusCode: "NoSuchKey" } });
+    expect(await readIngestionObject("key")).toBeNull();
+    mocks.download.mockResolvedValue({
+      error: {
+        originalError: Response.json(
+          { statusCode: "404", code: "NoSuchKey", error: "not_found" },
+          { status: 400 },
+        ),
+      },
+    });
+    expect(await readIngestionObject("key")).toBeNull();
+    mocks.download.mockResolvedValue({
+      error: {
+        originalError: Response.json({ code: "AccessDenied" }, { status: 400 }),
+      },
+    });
+    await expect(readIngestionObject("key")).rejects.toThrow("Ingestion storage read failed");
+    for (const statusCode of ["403", "500", "AccessDenied", "NoSuchBucket"]) {
       mocks.download.mockResolvedValue({ error: { statusCode } });
       await expect(readIngestionObject("key")).rejects.toThrow();
     }

@@ -19,12 +19,21 @@ export function inspectIngestionWorkbook(bytes: Uint8Array) {
     try {
       for (const { number, cells } of book.rowsFor(name)) {
         if (!cells.some(Boolean)) continue;
-        const values = Array.from(cells, value => Array.from(value ?? ""));
-        samples.push({
-          row: number,
-          cells: values.map(value => value.slice(0, SAMPLE_CELL_LENGTH).join("")),
-          clipped: values.some(value => value.length > SAMPLE_CELL_LENGTH),
+        let clipped = false;
+        const values = Array.from(cells, value => {
+          let sample = "";
+          let count = 0;
+          for (const point of value ?? "") {
+            if (count === SAMPLE_CELL_LENGTH) {
+              clipped = true;
+              break;
+            }
+            sample += point;
+            count++;
+          }
+          return sample;
         });
+        samples.push({ row: number, cells: values, clipped });
         if (samples.length === SAMPLE_ROWS) break;
       }
     } catch (error) {
