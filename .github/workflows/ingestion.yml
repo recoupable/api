@@ -11,6 +11,7 @@ on:
       - "lib/mcp/tools/ingestion/**"
       - "lib/mcp/tools/index.ts"
       - "lib/supabase/storage/*Ingestion*.ts"
+      - "scripts/ingestion-qualification/**"
       - "app/api/ingestion/**"
       - "app/workflows/ingestion/**"
       - "tsconfig.ingestion*.json"
@@ -27,6 +28,7 @@ on:
       - "lib/mcp/tools/ingestion/**"
       - "lib/mcp/tools/index.ts"
       - "lib/supabase/storage/*Ingestion*.ts"
+      - "scripts/ingestion-qualification/**"
       - "app/api/ingestion/**"
       - "app/workflows/ingestion/**"
       - "tsconfig.ingestion*.json"
@@ -72,6 +74,11 @@ jobs:
         with:
           version: 9
       - run: pnpm install --frozen-lockfile
+      - name: Verify preview identity checks and pinned synthetic contracts
+        if: matrix.postgres == 17
+        run: |
+          pnpm exec tsc --strict --allowJs --noEmit --skipLibCheck --module NodeNext --target ES2022 scripts/ingestion-qualification/qualifyWorkbook.ts
+          pnpm exec vitest run scripts/ingestion-qualification
       - run: pnpm typecheck:ingestion
       - run: pnpm test:ingestion
       - name: Verify the standalone ingestion tarball in a clean consumer
