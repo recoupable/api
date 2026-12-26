@@ -1,4 +1,9 @@
 name: Catalog stored snapshot size (offline)
+# A newer commit on the same pull request cancels the older run. Runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 on:
   pull_request:
     branches: [main]
