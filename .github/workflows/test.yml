@@ -8,12 +8,12 @@ on:
 
 jobs:
   unit:
-    name: unit (${{ matrix.shard }}/4)
+    name: unit (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
 
     steps:
       - name: Checkout code
@@ -33,7 +33,7 @@ jobs:
         run: pnpm install
 
       - name: Run tests
-        run: pnpm test --shard=${{ matrix.shard }}/4
+        run: pnpm test --shard=${{ matrix.shard }}/3
 
   offline-workflows:
     name: offline-workflows (${{ matrix.name }})
@@ -42,18 +42,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: chat-fence
+          - name: chat-and-pack
             run: |
               pnpm test:chat-fence-foundation
               pnpm test:chat-fence-workflow
-          - name: pack-scheduler-and-foundation
-            run: |
               pnpm test:pack-scheduler-workflow
               pnpm test:pack-foundation-workflow
-          - name: pack-admission
-            run: pnpm test:pack-admission-workflow
-          - name: pack-ports-and-types
+          - name: admission-and-types
             run: |
+              pnpm test:pack-admission-workflow
               PACK_FOUNDATION_PORTS_COMPILE_OUTPUT=./pack-foundation-ports-compile.json node scripts/pack-foundation-durable-ports-compile.mjs
               test -s pack-foundation-ports-compile.json
               pnpm build:extension
