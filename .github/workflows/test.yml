@@ -33,7 +33,9 @@ jobs:
         run: pnpm install
 
       - name: Run tests
-        run: pnpm test --shard=${{ matrix.shard }}/3
+        run: |
+          pnpm build:extension
+          pnpm exec vitest run --shard=${{ matrix.shard }}/3
 
   offline-workflows:
     name: offline-workflows (${{ matrix.name }})
