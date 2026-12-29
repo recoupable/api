@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   },
   outputFileTracingIncludes: {
     "/mcp": ["./.mcp-skills/generated/**/*"],
+    "/mcp/code": ["./.mcp-skills/generated/**/*"],
     "/mcp/staff": ["./.mcp-skills/generated/**/*"],
   },
   experimental: {

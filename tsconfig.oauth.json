@@ -13,6 +13,7 @@
     "app/mcp/code/**/*.ts",
     "lib/mcp/codeMode/**/*.ts",
     "scripts/mcp-oauth/**/*.ts",
+    "scripts/mcp-code-mode/**/*.ts",
     "vitest.oauth.config.ts",
     "lib/oauth/**/*.ts",
     "lib/supabase/oauth_provider_artifacts/**/*.ts",

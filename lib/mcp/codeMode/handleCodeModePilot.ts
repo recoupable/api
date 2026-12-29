@@ -12,21 +12,14 @@ import { createModernRecoupHandler } from "@/lib/mcp/skills/createModernRecoupHa
 import { verifyOAuthBearer } from "@/lib/oauth/verifyOAuthBearer";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-const version = "0.1.0";
-let catalog: ReturnType<typeof createCodeModeOperations> | undefined;
-const register = (server: McpServer) => {
-  const operations = (catalog ??= createCodeModeOperations());
-  registerCodeModeTools(server, operations);
-  if (process.env.RECOUP_MCP_CODE_PILOT_BRIEF_PATH) registerCodeModeBriefResource(server);
-};
-const modern = createModernRecoupHandler(register, version);
-const legacy = createMcpHandler(
-  register,
-  { serverInfo: createRecoupServerInfo(version) },
-  { streamableHttpEndpoint: "/mcp/code" },
-);
+import { getCodeModeReviewProfile } from "./getCodeModeReviewProfile";
+import { createReviewOperations } from "./createReviewOperations";
+import { authorizeCodeModeConnection } from "./authorizeCodeModeConnection";
 
-/** Serve the isolated read pilot without changing the existing installed MCP endpoint. */
+const version = "0.2.0";
+let catalog: ReturnType<typeof createCodeModeOperations> | undefined;
+
+/** Serve the opt-in pilot without changing the existing installed MCP endpoint. */
 export async function handleCodeModePilot(req: Request) {
   const token = /^Bearer +([^\s]+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
   const access = token ? await verifyOAuthBearer(token).catch(() => undefined) : undefined;
@@ -65,8 +58,30 @@ export async function handleCodeModePilot(req: Request) {
     }
   }
 
+  const profile = getCodeModeReviewProfile(access);
+  if (profile) {
+    try {
+      await authorizeCodeModeConnection(auth, profile, req.signal);
+    } catch {
+      return setOAuthMcpHeaders(new Response(null, { status: 403 }));
+    }
+  }
+  // The base definitions are shared. Never cache a connection's case allowlist or write hints.
+  const register = (server: McpServer) => {
+    const base = (catalog ??= createCodeModeOperations());
+    const operations = profile ? new Map([...base, ...createReviewOperations(profile)]) : base;
+    registerCodeModeTools(server, operations, profile);
+    if (process.env.RECOUP_MCP_CODE_PILOT_BRIEF_PATH) registerCodeModeBriefResource(server);
+  };
   const response = await withMcpAuth(
-    request => (useModern ? modern.fetch(request, { authInfo: auth }) : legacy(request)),
+    request =>
+      useModern
+        ? createModernRecoupHandler(register, version).fetch(request, { authInfo: auth })
+        : createMcpHandler(
+            register,
+            { serverInfo: createRecoupServerInfo(version) },
+            { streamableHttpEndpoint: "/mcp/code" },
+          )(request),
     async () => auth,
     {
       required: true,
