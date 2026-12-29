@@ -50,7 +50,7 @@ describe("feed processing and evidence boundaries", () => {
     expect(await feed.onDelivery(malformed.event, malformed.load)).toMatchObject({
       status: "held",
       reason: "VALUE_INVALID_OR_MISSING",
-      latest: { pages_completed: 2, issue: { page: 0, row: 1, field: "rain" } },
+      latest: { pages_completed: 2, resumable: false, issue: { page: 0, row: 1, field: "rain" } },
     });
     expect(await feed.readPage({ ...page, revision: 4, stage: "bronze" })).toEqual(
       malformed.chunks[1],
@@ -109,7 +109,11 @@ describe("feed processing and evidence boundaries", () => {
     expect(await feed.onDelivery(split.event, split.load)).toMatchObject({
       reason: "PAGE_BOUNDARY_INVALID",
       accepted: null,
+      latest: { pages_completed: 2, resumable: false, actual_sha256: split.event.source_sha256 },
     });
+    expect(await feed.readPage({ ...key, revision: 1, stage: "bronze", page: 1 })).toEqual(
+      split.chunks[1],
+    );
     const under = feedFixtures(2);
     expect(await feed.onDelivery({ ...under.event, expected_rows: 5 }, under.load)).toMatchObject({
       status: "held",
