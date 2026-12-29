@@ -9,6 +9,7 @@ export async function limitIngestionRequest(
 ) {
   const limits = {
     create: 10,
+    mapping: 10,
     deliver: 10,
     read: 120,
     artifact: 30,

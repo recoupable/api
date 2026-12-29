@@ -52,7 +52,7 @@ export async function executeIngestionJob(
     job_id: jobId,
     status: processed.status,
     engine_version: manifest.engine_version,
-    ...(manifest.engine_version === "2"
+    ...(manifest.engine_version === "2" || manifest.source.kind === "reviewed"
       ? { contract_sha256: hashIngestionValue(manifest.contract) }
       : {}),
     source_sha256: manifest.bronze_sha256,

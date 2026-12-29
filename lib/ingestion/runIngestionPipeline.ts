@@ -18,6 +18,7 @@ export async function runIngestionPipeline(
   bytes: Uint8Array,
   format: IngestionFormat | IngestionReader,
   input: IngestionContract,
+  onIssue?: (value: PipelineResult["issues"][number]) => void,
 ): Promise<PipelineResult> {
   const contract = ingestionContractSchema.parse(input);
   const result: Omit<PipelineResult, "status" | "gold"> = {
@@ -30,6 +31,7 @@ export async function runIngestionPipeline(
   const stop = (status: "held" | "rejected"): PipelineResult => ({ ...result, status, gold: null });
   const issue = (value: PipelineResult["issues"][number]) => {
     result.issue_count++;
+    onIssue?.(value);
     if (result.issues.length < 1000) result.issues.push(value);
   };
   let rows: SourceRow[];

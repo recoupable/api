@@ -4,7 +4,7 @@ import { INGESTION_MAX_ROWS, INGESTION_MAX_COLUMNS } from "./const";
 /** Extract a reviewed, literal-separator PDF layout. Scans and ambiguous layouts stay rejected. */
 export async function readIngestionPdf(
   bytes: Uint8Array,
-  contract: IngestionContract,
+  contract: Pick<IngestionContract, "header_row" | "text_table">,
 ): Promise<SourceRow[]> {
   if (!contract.text_table) throw new Error("PDF_LAYOUT_REQUIRED");
   if (Buffer.from(bytes.subarray(0, 5)).toString() !== "%PDF-")

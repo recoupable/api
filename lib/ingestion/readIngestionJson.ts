@@ -6,7 +6,7 @@ import { INGESTION_MAX_ROWS, INGESTION_MAX_COLUMNS } from "./const";
 export function readIngestionJson(
   bytes: Uint8Array,
   format: "json" | "jsonl",
-  contract: IngestionContract,
+  contract: Pick<IngestionContract, "records_path">,
 ): SourceRow[] {
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
   const jsonLines: { line: string; number: number }[] = [];

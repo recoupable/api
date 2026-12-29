@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createRequire, isBuiltin } from "node:module";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
@@ -19,6 +19,12 @@ const result = await build({
   format: "cjs",
   metafile: true,
 });
+
+// Ship just the synthetic input so the example also works outside this checkout.
+copyFileSync(
+  new URL("../../scripts/ingestion-qualification/synthetic-royalty.xlsx", import.meta.url),
+  new URL("./dist/synthetic-royalty.xlsx", import.meta.url),
+);
 
 // A new reader must declare each new runtime dependency before it enters the distribution.
 for (const output of Object.values(result.metafile.outputs)) {

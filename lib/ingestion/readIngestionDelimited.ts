@@ -7,7 +7,7 @@ import { INGESTION_MAX_ROWS, INGESTION_MAX_COLUMNS } from "./const";
 export function readIngestionDelimited(
   bytes: Uint8Array,
   format: "csv" | "tsv",
-  contract: IngestionContract,
+  contract: Pick<IngestionContract, "header_row" | "delimiter">,
 ): SourceRow[] {
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
   const rows = z

@@ -1,14 +1,18 @@
+import { clipIngestionSample } from "./clipIngestionSample";
 import { INGESTION_MAX_BYTES } from "./const";
 import { openIngestionWorkbook } from "./openIngestionWorkbook";
 
 const MAX_SHEETS = 100;
 const SAMPLE_ROWS = 5;
-const SAMPLE_CELL_LENGTH = 200;
 
 /** Show workbook layout evidence before drafting a versioned mapping. */
-export function inspectIngestionWorkbook(bytes: Uint8Array) {
+export function inspectIngestionWorkbook(
+  bytes: Uint8Array,
+  startRows?: ReadonlyMap<string, number>,
+  version: "1" | "2" = "2",
+) {
   if (!bytes.length || bytes.length > INGESTION_MAX_BYTES) throw new Error("FILE_SIZE_INVALID");
-  const book = openIngestionWorkbook(bytes, "2");
+  const book = openIngestionWorkbook(bytes, version);
   if (!book.sheetNames.length || book.sheetNames.length > MAX_SHEETS)
     throw new Error("SHEET_LIMIT");
   if (new Set(book.sheetNames.map(book.pathFor)).size !== book.sheetNames.length)
@@ -18,20 +22,13 @@ export function inspectIngestionWorkbook(bytes: Uint8Array) {
     const samples = [];
     try {
       for (const { number, cells } of book.rowsFor(name)) {
+        if (number < (startRows?.get(name) ?? 1)) continue;
         if (!cells.some(Boolean)) continue;
         let clipped = false;
         const values = Array.from(cells, value => {
-          let sample = "";
-          let count = 0;
-          for (const point of value ?? "") {
-            if (count === SAMPLE_CELL_LENGTH) {
-              clipped = true;
-              break;
-            }
-            sample += point;
-            count++;
-          }
-          return sample;
+          const cell = clipIngestionSample(value ?? "");
+          clipped ||= cell.clipped;
+          return cell.sample;
         });
         samples.push({ row: number, cells: values, clipped });
         if (samples.length === SAMPLE_ROWS) break;

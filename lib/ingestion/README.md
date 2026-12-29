@@ -6,6 +6,8 @@ Organization-owned imports can also store queryable gold rows in Recoup's existi
 
 ## Operating contract
 
+See [Review a mapping before import](./MAPPING.md) for the pending `mapping` action, explicit acceptance, and reuse of a reviewed source through `create`. The standalone package exercises the same review steps locally.
+
 - **Bronze:** exact original bytes, SHA-256, retrieval time and source occurrence. Private originals are never uploaded to public media storage.
 - **Silver:** mapped and typed source-grain records, source row/sheet/page coordinates, validation issues and exact reconciliation controls.
 - **Gold:** business-ready detail or explicit grouped sums, with field types and contract/engine versions. Only a job with no blocking issues produces gold.

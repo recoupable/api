@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ingestionContractSchema, ingestionFormatSchema } from "./schemas";
+import { reviewedSourceSchema } from "./ingestionSourceSchema";
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const ingestionManifestSchema = z
   .strictObject({
@@ -14,6 +15,7 @@ export const ingestionManifestSchema = z
     bronze_sha256: digest,
     source: z.discriminatedUnion("kind", [
       z.strictObject({ kind: z.literal("inline") }),
+      reviewedSourceSchema,
       z.strictObject({ kind: z.literal("connector"), connector_id: z.string().min(1).max(128) }),
     ]),
     contract: ingestionContractSchema,

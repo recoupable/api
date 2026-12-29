@@ -40,6 +40,10 @@ export function normalizeIngestionRows(
           field.constant ?? row.values[field.source!],
           field,
         );
+        // Retain the observed value in silver and totals, even when policy holds the row.
+        const value = values[field.name];
+        if (field.allowed_values && value !== null && !field.allowed_values.includes(value))
+          issue({ code: "VALUE_OUT_OF_POLICY", ...location, field: field.name });
       } catch {
         issue({
           code: "VALUE_INVALID_OR_MISSING",

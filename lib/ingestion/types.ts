@@ -58,7 +58,15 @@ export interface IngestionDependencies {
   limit(
     actor: string,
     scope: string,
-    action: "create" | "read" | "artifact" | "deliver" | "datasets" | "imports" | "records",
+    action:
+      | "create"
+      | "read"
+      | "artifact"
+      | "deliver"
+      | "datasets"
+      | "imports"
+      | "records"
+      | "mapping",
   ): Promise<void>;
   catalog(
     actor: string,

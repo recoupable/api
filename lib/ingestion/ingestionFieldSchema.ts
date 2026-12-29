@@ -12,6 +12,7 @@ export const ingestionFieldSchema = z
     constant: z.string().max(2000).optional(),
     type: ingestionFieldTypeSchema,
     nullable: z.boolean().default(false),
+    allowed_values: z.array(z.string().max(2000)).min(1).max(100).optional(),
     trim: z.boolean().default(false),
     decimal_separator: z.enum([".", ","]).default("."),
     thousands_separator: z.enum(["", ",", ".", " "]).default(""),

@@ -11,7 +11,7 @@ export function readIngestionCompletion(bytes: Uint8Array, manifest: IngestionMa
       result.job_id !== manifest.job_id ||
       result.source_sha256 !== manifest.bronze_sha256 ||
       result.engine_version !== manifest.engine_version ||
-      (manifest.engine_version === "2" &&
+      ((manifest.engine_version === "2" || manifest.source.kind === "reviewed") &&
         result.contract_sha256 !== hashIngestionValue(manifest.contract))
     )
       throw new Error("Completion does not match manifest");
