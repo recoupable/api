@@ -3,9 +3,13 @@ import { isDeepStrictEqual } from "node:util";
 import { check } from "./check.mjs";
 import { expectedContractDigests } from "./fixture.mjs";
 
-export function verifyWorkbookReceipt({ state, body, evidence, mcpEvidence }) {
+export function verifyWorkbookReceipt({ state, first, body, evidence, mcpEvidence }) {
+  check(evidence.job_id === first.job_id, "The receipt belongs to a different job");
   check(
-    evidence.status === state && evidence.engine_version === "2" && evidence.rows_read === 2,
+    evidence.status === state &&
+      evidence.engine_version === "2" &&
+      evidence.rows_read === 2 &&
+      evidence.rows_output === (state === "ready" ? 2 : 0),
     "Expected a completed version 2 workbook in state " + state,
   );
   check(
