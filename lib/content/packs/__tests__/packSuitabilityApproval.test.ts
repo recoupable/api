@@ -87,6 +87,54 @@ describe("model suitability before reservation", () => {
       expect(start).not.toHaveBeenCalled();
     },
   );
+  it("refuses an incomplete saved inspection before resume or workflow dispatch", async () => {
+    vi.mocked(runPackCommand).mockResolvedValue({
+      job: { id, revision: 1, status: "failed", brief, deliverables, quote: { id } },
+      assets: [
+        {
+          id,
+          job_id: id,
+          status: "uncertain",
+          provider_state: {
+            image_submission_0: { state: "complete", request_id: "retained" },
+            inspection: { passed: true, reason: "Missing original output" },
+          },
+        },
+      ],
+    } as never);
+    await expect(
+      processPackOperation("owner", "retry", { ...approval, asset_id: id }),
+    ).rejects.toThrow(/reconcil/i);
+    expect(vi.mocked(runPackCommand).mock.calls.map(call => call[1])).toEqual(["read"]);
+    expect(start).not.toHaveBeenCalled();
+  });
+  it("refuses caller-supplied inspection evidence before any storage operation", async () => {
+    await expect(
+      processPackOperation("owner", "retry", {
+        ...approval,
+        asset_id: id,
+        inspection: { passed: true, reason: "Untrusted" },
+      }),
+    ).rejects.toThrow();
+    expect(runPackCommand).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+  it.each([
+    { state: "submitting", request_id: "provisional", model: "original-route" },
+    { state: "accepted", request_id: "   ", model: "original-route" },
+    { state: "complete", request_id: 1 },
+    null,
+  ])("rejects invalid receipt %j before reserving a resume", async receipt => {
+    vi.mocked(runPackCommand).mockResolvedValue({
+      job: { id, revision: 1, status: "failed", brief, deliverables, quote: { id } },
+      assets: [{ id, status: "uncertain", provider_state: { image_submission_0: receipt } }],
+    } as never);
+    await expect(
+      processPackOperation("owner", "retry", { ...approval, asset_id: id }),
+    ).rejects.toThrow(/safe automatic retry/i);
+    expect(vi.mocked(runPackCommand).mock.calls.map(call => call[1])).toEqual(["read"]);
+    expect(start).not.toHaveBeenCalled();
+  });
   it("retains accepted-receipt resume with a legacy quote", async () => {
     const saved = {
       job: { id, revision: 1, status: "uncertain", brief, deliverables, quote: { id } },

@@ -1,3 +1,4 @@
+import { assertPackRecovery } from "./assertPackRecovery";
 import { assertPackModelRestrictions } from "./assertPackModelRestrictions";
 import { getPackModelReadiness } from "./getPackModelReadiness";
 import { getPackPlannedModelTasks } from "./getPackPlannedModelTasks";
@@ -172,23 +173,7 @@ export async function processPackOperation(
     const selected = saved.assets.find(asset => asset.id === input.asset_id);
     if (!selected) throw new Error("Pack asset not found");
     if (selected.status === "uncertain") {
-      const receipts = Object.entries(selected.provider_state).filter(([key]) =>
-        key.includes("submission"),
-      );
-      if (
-        !receipts.length ||
-        receipts.some(([, value]) => {
-          const receipt = value as { state?: string; request_id?: string; model?: string };
-          return (
-            !receipt.request_id ||
-            (receipt.state !== "complete" &&
-              (typeof receipt.model !== "string" || !receipt.model.trim()))
-          );
-        })
-      )
-        throw new Error(
-          "Submission outcome is uncertain; no safe automatic retry is available. Your existing outputs and brief are retained.",
-        );
+      assertPackRecovery(saved.job, selected);
       funded = await runPackCommand(actor, "resume", saved.job.id, {
         asset_id: selected.id,
         quote_id: input.quote_id,
