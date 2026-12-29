@@ -16,7 +16,7 @@ const DUE_AFTER_DAYS = 30;
  * @returns Counts of started, budget-blocked and deferred series
  */
 export async function startDueMonthlySnapshots() {
-  const monthly = await selectPlaycountSnapshots({ schedule: "monthly" });
+  const monthly = await selectPlaycountSnapshots({ schedule: "monthly", requireComplete: true });
 
   const latestBySeries = new Map<string, (typeof monthly)[number]>();
   for (const row of monthly) {
@@ -48,9 +48,10 @@ export async function startDueMonthlySnapshots() {
     const snapshots = await selectPlaycountSnapshots({
       account: last.account,
       createdAfter: monthStart.toISOString(),
+      requireComplete: true,
     });
     const estimatedCostUsd = estimateSnapshotCostUsd(albumCount);
-    if (getMonthlySpendUsd(snapshots, monthStart) + estimatedCostUsd > capUsd) {
+    if (getMonthlySpendUsd(snapshots, monthStart).plus(estimatedCostUsd).gt(capUsd)) {
       blocked++;
       continue;
     }

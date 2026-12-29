@@ -52,6 +52,10 @@ describe("startDueMonthlySnapshots", () => {
 
     const started = await startDueMonthlySnapshots();
 
+    expect(selectPlaycountSnapshots).toHaveBeenNthCalledWith(1, {
+      schedule: "monthly",
+      requireComplete: true,
+    });
     expect(insertPlaycountSnapshot).toHaveBeenCalledTimes(1);
     expect(insertPlaycountSnapshot).toHaveBeenCalledWith(
       expect.objectContaining({ account: "acc_1", album_ids: ["a1"], schedule: "monthly" }),
@@ -70,7 +74,20 @@ describe("startDueMonthlySnapshots", () => {
     expect(selectPlaycountSnapshots).toHaveBeenLastCalledWith({
       account: "acc_1",
       createdAfter: "2026-07-01T00:00:00.000Z",
+      requireComplete: true,
     });
+    expect(insertPlaycountSnapshot).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each([null, -0.01, Number.NaN])("rejects an unknown monthly cost (%s)", async cost => {
+    vi.mocked(selectPlaycountSnapshots)
+      .mockResolvedValueOnce([monthly("prior", "2026-06-10T07:00:00Z", ["a"])])
+      .mockResolvedValueOnce([
+        { created_at: "2026-07-02T00:00:00Z", estimated_cost_usd: cost },
+      ] as never);
+
+    await expect(startDueMonthlySnapshots()).rejects.toThrow(/estimate/i);
     expect(insertPlaycountSnapshot).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
   });

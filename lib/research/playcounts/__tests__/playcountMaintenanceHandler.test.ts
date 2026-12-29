@@ -51,11 +51,12 @@ describe("playcountMaintenanceHandler", () => {
     },
   );
 
-  it("stops before dispatch when reclaim fails", async () => {
+  it("redacts reclaim failures and stops before dispatch", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(reclaimStaleSongstatsBackfillRows).mockRejectedValue(new Error("synthetic failure"));
     const res = await playcountMaintenanceHandler(req());
     expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ status: "error", message: "Internal error" });
     expect(start).not.toHaveBeenCalled();
     expect(startDueMonthlySnapshots).not.toHaveBeenCalled();
   });

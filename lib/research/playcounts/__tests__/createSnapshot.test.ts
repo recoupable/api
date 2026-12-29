@@ -80,9 +80,11 @@ describe("createSnapshot", () => {
   it("429s at the per-org monthly cap", async () => {
     process.env.SNAPSHOT_MONTHLY_CAP_USD = "1";
     vi.mocked(resolveSnapshotAlbums).mockResolvedValue(
-      Array.from({ length: 400 }, (_, i) => `a${i}`),
+      Array.from({ length: 40 }, (_, i) => `a${i}`),
     );
-    vi.mocked(selectPlaycountSnapshots).mockResolvedValue([{ estimated_cost_usd: 0.9 }] as never);
+    vi.mocked(selectPlaycountSnapshots).mockResolvedValue([
+      { created_at: new Date().toISOString(), estimated_cost_usd: 0.9 },
+    ] as never);
 
     const result = await createSnapshot({
       accountId: "acc_1",
@@ -99,7 +101,7 @@ describe("createSnapshot", () => {
   // A capture 30 minutes old is reused: play counts do not move meaningfully
   // inside an hour, so re-scraping the same albums is pure waste (chat#1912
   // row 4). This would have failed under the original 15-minute window.
-  it("reuses an identical capture from 30 minutes ago instead of scraping again", async () => {
+  it("reuses an identical capture from 30 minutes ago even without its original estimate", async () => {
     vi.mocked(resolveSnapshotAlbums).mockResolvedValue(["a1", "a2"]);
     vi.mocked(selectPlaycountSnapshots).mockResolvedValue([
       {
@@ -109,7 +111,7 @@ describe("createSnapshot", () => {
         schedule: "once",
         state: "done",
         album_count: 2,
-        estimated_cost_usd: 0.006,
+        estimated_cost_usd: null,
         created_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
       },
     ] as never);
@@ -147,7 +149,8 @@ describe("createSnapshot", () => {
       body: { album_ids: ["a1"], platforms: ["spotify"], schedule: "once" },
     });
 
-    const { createdAfter } = vi.mocked(selectPlaycountSnapshots).mock.calls[0][0];
+    const { createdAfter, requireComplete } = vi.mocked(selectPlaycountSnapshots).mock.calls[0][0];
+    expect(requireComplete).toBe(true);
     // 60 minutes before 00:10 on the 1st is 23:10 on the previous month's last day.
     expect(new Date(createdAfter as string).toISOString()).toBe("2026-07-31T23:10:00.000Z");
     vi.useRealTimers();

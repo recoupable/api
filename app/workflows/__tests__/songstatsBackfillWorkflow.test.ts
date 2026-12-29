@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { songstatsBackfillWorkflow } from "../songstatsBackfillWorkflow";
 
 import { claimBackfillRowsStep } from "../claimBackfillRowsStep";
@@ -13,9 +13,13 @@ const row = (id: string) => ({ id, song: id }) as never;
 
 describe("songstatsBackfillWorkflow", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(releaseClaimedRowsStep).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("releases the rest of the claimed batch to pending when a track defers", async () => {
@@ -47,18 +51,21 @@ describe("songstatsBackfillWorkflow", () => {
   });
 
   it("limits scheduled work to one batch and leaves further rows unclaimed", async () => {
+    const firstBatch = Array.from({ length: 25 }, (_, index) => row(`track-${index}`));
     vi.mocked(claimBackfillRowsStep)
-      .mockResolvedValueOnce([row("a")])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce(firstBatch)
+      .mockResolvedValueOnce([row("next-track")])
+      .mockResolvedValue([]);
     vi.mocked(backfillTrackStep).mockResolvedValue({ ok: true });
 
     expect(await songstatsBackfillWorkflow("scheduled")).toEqual({
-      backfilled: 1,
+      backfilled: 25,
       terminal: 0,
       deferred: false,
     });
     expect(claimBackfillRowsStep).toHaveBeenCalledTimes(1);
     expect(claimBackfillRowsStep).toHaveBeenCalledWith(25);
+    expect(vi.mocked(backfillTrackStep).mock.calls.map(([track]) => track)).toEqual(firstBatch);
   });
 
   it("stops immediately when the first claim is empty", async () => {

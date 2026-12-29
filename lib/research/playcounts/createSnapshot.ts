@@ -57,9 +57,9 @@ export async function createSnapshot(params: {
   const snapshots = await selectPlaycountSnapshots({
     account: params.accountId,
     createdAfter: lookbackStart.toISOString(),
+    requireComplete: true,
   });
 
-  const spentUsd = getMonthlySpendUsd(snapshots, monthStart);
   const estimatedCostUsd = estimateSnapshotCostUsd(albumIds.length);
 
   // Hand back an identical recent capture rather than scraping the same albums
@@ -74,7 +74,7 @@ export async function createSnapshot(params: {
   });
   if (reusable) return buildReusedSnapshotResult(reusable);
   const capUsd = Number(process.env.SNAPSHOT_MONTHLY_CAP_USD) || DEFAULT_MONTHLY_CAP_USD;
-  if (spentUsd + estimatedCostUsd > capUsd) {
+  if (getMonthlySpendUsd(snapshots, monthStart).plus(estimatedCostUsd).gt(capUsd)) {
     return { error: "Per-organization monthly snapshot cap reached", status: 429 };
   }
 
