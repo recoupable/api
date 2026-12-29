@@ -46,6 +46,21 @@ describe("songstatsBackfillWorkflow", () => {
     expect(result).toEqual({ backfilled: 1, terminal: 1, deferred: false });
   });
 
+  it("limits scheduled work to one batch and leaves further rows unclaimed", async () => {
+    vi.mocked(claimBackfillRowsStep)
+      .mockResolvedValueOnce([row("a")])
+      .mockResolvedValueOnce([]);
+    vi.mocked(backfillTrackStep).mockResolvedValue({ ok: true });
+
+    expect(await songstatsBackfillWorkflow("scheduled")).toEqual({
+      backfilled: 1,
+      terminal: 0,
+      deferred: false,
+    });
+    expect(claimBackfillRowsStep).toHaveBeenCalledTimes(1);
+    expect(claimBackfillRowsStep).toHaveBeenCalledWith(25);
+  });
+
   it("stops immediately when the first claim is empty", async () => {
     vi.mocked(claimBackfillRowsStep).mockResolvedValue([]);
 
