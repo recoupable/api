@@ -28,6 +28,13 @@ These are the scripts in [package.json](package.json):
 | `pnpm lint` / `pnpm lint:check` | Run ESLint with / without fixes |
 | `pnpm format` / `pnpm format:check` | Format / check supported source and Markdown files |
 
+For repeated local checks, run `node scripts/cached-check.mjs lint:check` or
+`node scripts/cached-check.mjs format:check`. Use `node scripts/cached-check.mjs lint`
+to apply ESLint fixes. The helper passes content-based cache flags to the same pnpm
+scripts and stores results in `node_modules/.cache`. Changes to the root Prettier or
+ESLint configuration, Prettier ignore rules, or lockfile start a fresh cache.
+The plain pnpm commands and CI checks stay uncached.
+
 ## Architecture and guides
 
 - [Contributor instructions](AGENTS.md): authentication, validation, database boundaries and PR workflow. New PRs target `main`; the old `test` staging flow is retired.
