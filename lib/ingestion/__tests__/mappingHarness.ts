@@ -10,7 +10,7 @@ export function mappingHarness() {
   const objects = new Map<string, Uint8Array>();
   const deps: IngestionDependencies = {
     authorize: vi.fn(async (actor, org) => {
-      if (org && actor !== owner) throw new Error("Access denied");
+      if (org && (org !== organization || actor !== owner)) throw new Error("Access denied");
       return org ? "organization/" + org : "account/" + actor;
     }),
     store: {

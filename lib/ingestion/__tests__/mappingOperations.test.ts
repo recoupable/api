@@ -206,7 +206,7 @@ describe("shared mapping operations", () => {
   });
 
   it("reopens a held job, corrects its alias and creates a distinct import without changing the first", async () => {
-    const { deps, inline } = mappingHarness();
+    const { deps, inline, objects } = mappingHarness();
     vi.mocked(createIngestionDependencies).mockReturnValue(deps);
     const post = async (input: unknown) => (await http(input)).json();
     const original = {
@@ -273,11 +273,26 @@ describe("shared mapping operations", () => {
     });
     expect(replacement.job_id).not.toBe(job_id);
     await executeIngestionJob(owner, undefined, replacement.job_id, deps);
-    expect(await post({ action: "read", job_id: replacement.job_id })).toMatchObject({
+    const read = { action: "read", job_id: replacement.job_id };
+    const completion = await post(read);
+    expect(ready.contract_sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(completion).toMatchObject({
       status: "ready",
+      engine_version: "1",
       contract_sha256: ready.contract_sha256,
       source_sha256: before.source_sha256,
+      gold_sha256: ready.gold_sha256,
     });
+    const key = `account/${owner}/${replacement.job_id}/result.json`;
+    const receipt = objects.get(key)!;
+    for (const contract_sha256 of [undefined, "0".repeat(64)]) {
+      objects.set(key, Buffer.from(JSON.stringify({ ...completion, contract_sha256 })));
+      await expect(processIngestionOperation(owner, read, deps)).rejects.toThrow(
+        "Invalid ingestion completion",
+      );
+    }
+    objects.set(key, receipt);
+    expect(await post(read)).toEqual(completion);
     expect(await post({ action: "read", job_id })).toEqual(before);
   });
 

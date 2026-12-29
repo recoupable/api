@@ -1,6 +1,6 @@
 # Review a mapping before import
 
-The implementation in this branch adds a pending `mapping` action to the existing private `POST /api/ingestion` endpoint and standard `ingestion` MCP tool. MCP clients can check `tools/list` for `mapping`. HTTP clients should verify support in the deployed schema or release notes. Delegated OAuth cannot call this tool. The [standalone example](../../packages/ingestion/examples/review.mjs) exercises the same code without a service, account or model.
+The implementation in this branch adds a pending `mapping` action to the existing private `POST /api/ingestion` endpoint and standard `ingestion` MCP tool. MCP clients can check `tools/list` for `mapping`. HTTP clients should verify support in the deployed schema or release notes. Delegated OAuth cannot call this tool. The [rainfall](../../packages/ingestion/examples/review.mjs) and [royalty](../../packages/ingestion/examples/royalty.mjs) examples exercise the same code without a service, account or model.
 
 ## Work through a source
 
@@ -13,9 +13,11 @@ Send `{"action":"mapping","request":{...}}` with the operation below inside `req
 | `dry_run` | `proposal_id` | Save `run_id`. Check row dispositions, totals and all controls. Only `eligible` can be accepted. A proposal that cannot compile is held with zero rows evaluated. |
 | `revise` | Prior `run_id`, a complete `target` with a new version and a `reason` | Copy the returned target, address open questions, and dry-run the new proposal. Its `previous` summary shows how the change affects held rows and totals. |
 | `accept` | Eligible dry-run `run_id` and a nonempty `reason` | A person or an agent with permission for this decision explicitly records acceptance. Retain `acceptance_id`, scope, actor, version and contract digest. |
-| `replay` | `acceptance_id` and optionally a new inspected `source_id` | The previously accepted contract runs unchanged. A compatible replay returns `ready`, `run_id`, the contract and a projected gold digest. On a hold, review only `drift` and unresolved `questions`. Revise from that run ID to use the changed input. |
+| `replay` | `acceptance_id` and optionally a new inspected `source_id` | The previously accepted contract runs unchanged. A compatible replay returns `ready`, `run_id`, the contract and a projected gold digest. On a hold, review `drift` and unresolved `questions`. Check `issues`, `controls` and `dispositions` for failed values or totals even when headings are unchanged. Revise from that run ID to use the changed input. |
 
 A source snapshot pins the bytes. A connector runs only when inspecting a new snapshot. An existing job is reopened from its authorized original, even if the connector changed. Inspecting, proposing, revising, dry-running, accepting and replaying create private evidence only. They never dispatch a worker, publish catalog rows or deliver to a destination.
+
+The standard host uses the existing account and organization permission checks. A host with additional reviewer or evidence rules can supply `authorizeMappingAcceptance` on its dependencies or `authorizeAcceptance` in the [portable context](../../packages/ingestion/README.md). This check runs on an eligible decision before it is recorded. It can deny an approval but cannot override a hold or grant access to a scope. Clients cannot set it in the request.
 
 ## Describe the desired result
 
@@ -55,4 +57,4 @@ The existing input, row, column, workbook and PDF limits apply. Inspection sampl
 
 Review responses show up to 50 questions, layout changes, issue examples and dispositions per list. Counts include omitted items. Held rows appear first. A mapping or control failure blocks every row. A row-specific failure identifies the affected rows while withholding the entire output. `totals` are unfiltered diagnostic sums across normalized detail and may say `unavailable`. The independent checks in `controls` determine reconciliation. A workbook control also includes the source sheet and cell. Data sheet and heading changes require review. Column order alone can change safely. Replay compares the accepted layout and reruns all validation, with no model or remapping.
 
-The host supplies trusted identity, current organization authorization and private create-only storage. The local portable example uses an in-memory store for one process. It cannot authenticate an external party or validate that a cited reference is truthful. Hosted authorization uses the same membership checks as ordinary ingestion. This feature grants no new access or permission to deliver data.
+The host supplies trusted identity, current organization authorization and private create-only storage. The local portable example uses an in-memory store for one process. It cannot authenticate an external party or validate that a cited reference is truthful. Hosted authorization uses the same membership checks as ordinary ingestion. Account receipts stay bound to their account. Organization receipts may be reused by a different current member of the same organization. The decision keeps the original approver. Access is checked on each operation, before persistence and before returning the result. A receipt ID never grants access. This feature grants no new access or permission to deliver data.

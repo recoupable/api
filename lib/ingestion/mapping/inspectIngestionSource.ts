@@ -13,12 +13,8 @@ export interface InspectionTable {
   samples: { row: number; cells: (string | null)[]; clipped: boolean; page?: number }[];
   issue?: string;
 }
-type Layout = Partial<
-  Pick<
-    IngestionContract,
-    "delimiter" | "header_row" | "records_path" | "text_table" | "workbook" | "sheet"
-  >
->;
+type Selector = keyof typeof inspectionLayoutSchema.shape | "workbook";
+type Layout = Partial<Pick<IngestionContract, Selector>>;
 
 /** Use the core readers. Only structural names and bounded physical samples leave inspection. */
 async function inspect(

@@ -1,21 +1,15 @@
 import { getIngestionEngineVersion } from "../getIngestionEngineVersion";
-import { INGESTION_REVIEW_LIMIT } from "../const";
 import { hashIngestionValue } from "../hashIngestionValue";
 import { captureMappingSource } from "./captureMappingSource";
-import { draftIngestionMapping } from "./draftIngestionMapping";
+import { acceptIngestionMapping } from "./acceptIngestionMapping";
 import { evaluateMappingRun } from "./evaluateMappingRun";
-import { inspectIngestionSource } from "./inspectIngestionSource";
-import {
-  mappingRecords,
-  type MappingContext,
-  type Proposal,
-  type RunSummary,
-} from "./mappingRecords";
+import { proposeIngestionMapping } from "./proposeIngestionMapping";
+import { mappingRecords, type MappingContext, type RunSummary } from "./mappingRecords";
 import { mappingRequestSchema, type MappingRequest } from "./mappingRequestSchema";
 import { readMappingSource } from "./readMappingSource";
 
 async function review(request: MappingRequest, context: MappingContext) {
-  const { actor, scope } = context;
+  const { scope } = context;
   const records = mappingRecords(context);
   if (request.operation === "inspect")
     return {
@@ -23,67 +17,9 @@ async function review(request: MappingRequest, context: MappingContext) {
       operation: request.operation,
       ...(await captureMappingSource(request, context, records)),
     };
-  if (request.operation === "propose" || request.operation === "revise") {
-    const { target, operation } = request;
-    const prior = request.operation === "revise" ? await records.read("run", request.run_id) : null;
-    if (
-      prior &&
-      (await records.read("proposal", prior.proposal_id)).target.version === target.version
-    )
-      throw new Error("New mapping version required");
-    const source_id = request.operation === "propose" ? request.source_id : prior!.source_id;
-    const { bytes, format } = await readMappingSource(context, records, source_id);
-    const tables = await inspectIngestionSource(bytes, format, target);
-    const draft = draftIngestionMapping(format, tables, target);
-    const proposal: Proposal = {
-      actor,
-      decision: operation,
-      source_id,
-      target,
-      ...draft,
-      ...(request.operation === "revise"
-        ? { parent_run_id: request.run_id, reason: request.reason }
-        : {}),
-    };
-    const proposal_id = await records.write("proposal", proposal);
-    return {
-      operation,
-      proposal_id,
-      scope,
-      ...proposal,
-      tables,
-      questions: proposal.questions.slice(0, INGESTION_REVIEW_LIMIT),
-      question_count: proposal.questions.length,
-    };
-  }
-  if (request.operation === "accept") {
-    const run = await records.read("run", request.run_id);
-    const proposal = await records.read("proposal", run.proposal_id);
-    const { contract } = proposal;
-    if (
-      run.status !== "eligible" ||
-      run.acceptance_id ||
-      run.source_id !== proposal.source_id ||
-      !contract ||
-      !run.engine_version ||
-      !run.contract_sha256 ||
-      run.engine_version !== getIngestionEngineVersion(contract) ||
-      hashIngestionValue(contract) !== run.contract_sha256
-    )
-      throw new Error("Mapping not eligible");
-    const decision = {
-      ...request,
-      decision: "accept" as const,
-      actor,
-      source_id: run.source_id,
-      proposal_id: run.proposal_id,
-      version: contract.version,
-      contract_sha256: run.contract_sha256,
-      engine_version: run.engine_version,
-    };
-    const acceptance_id = await records.write("acceptance", decision);
-    return { scope, acceptance_id, ...decision };
-  }
+  if (request.operation === "propose" || request.operation === "revise")
+    return proposeIngestionMapping(request, context, records);
+  if (request.operation === "accept") return acceptIngestionMapping(request, context, records);
   const acceptance =
     request.operation === "replay" ? await records.read("acceptance", request.acceptance_id) : null;
   const proposal_id =

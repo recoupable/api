@@ -41,11 +41,14 @@ try {
       `Unexpected hosted dependency: ${name}`,
     );
   }
-  for (const example of ["standalone.mjs", "review.mjs"]) {
+  const examples = ["standalone.mjs", "review.mjs", "royalty.mjs"];
+  for (const example of ["review-context.mjs", ...examples]) {
     await copyFile(
       join(consumer, "node_modules/@recoupable/ingestion/examples", example),
       join(consumer, example),
     );
+  }
+  for (const example of examples) {
     execFileSync(process.execPath, [example], { cwd: consumer, stdio: "inherit" });
   }
 

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { INGESTION_MAX_REVIEW_BYTES } from "../const";
+import { getMappingContractInput } from "./getMappingContractInput";
 import { ingestionContractSchema } from "../ingestionContractSchema";
 import { ingestionFieldSchema } from "../ingestionFieldSchema";
 import { ingestionDigestSchema as digest, ingestionSourceSchema } from "../ingestionSourceSchema";
@@ -32,7 +34,7 @@ const targetField = z
     "A constant cannot also select a source or aliases",
   );
 
-export const mappingTargetSchema = z
+const targetInput = z
   .strictObject({
     ...inspectionLayoutSchema.shape,
     version: contract.version,
@@ -47,6 +49,15 @@ export const mappingTargetSchema = z
       .default([]),
   })
   .refine(t => !t.sheet || !t.workbook, "Choose sheet or workbook");
+export type MappingTarget = z.infer<typeof targetInput>;
+
+// Reject impossible receipts before reading the source. The final write also counts
+// the physical layout, inferred headings, matches and questions.
+export const mappingTargetSchema = targetInput.refine(target => {
+  const contract = getMappingContractInput(target);
+  return Buffer.byteLength(JSON.stringify({ target, contract })) <= INGESTION_MAX_REVIEW_BYTES;
+}, "Mapping record size limit");
+
 export const mappingRequestSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("inspect"),
@@ -76,5 +87,4 @@ export const mappingRequestSchema = z.discriminatedUnion("operation", [
   }),
 ]);
 
-export type MappingTarget = z.infer<typeof mappingTargetSchema>;
 export type MappingRequest = z.infer<typeof mappingRequestSchema>;

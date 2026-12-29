@@ -23,7 +23,14 @@ export async function processIngestionOperation(
     if ((await deps.authorize(actor, args.organization_id)) !== scope)
       throw new Error("Scope changed");
   };
-  const context = { actor, scope, store: deps.store, acquire: deps.acquire, recheck };
+  const context = {
+    actor,
+    scope,
+    store: deps.store,
+    acquire: deps.acquire,
+    recheck,
+    authorizeAcceptance: deps.authorizeMappingAcceptance,
+  };
   if (args.action === "mapping") return reviewIngestionMapping(args.request, context);
   if (args.action === "datasets" || args.action === "imports" || args.action === "records") {
     const { action, organization_id: _organization, ...query } = args;
