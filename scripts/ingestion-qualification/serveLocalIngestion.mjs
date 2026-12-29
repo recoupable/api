@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { buffer } from "node:stream/consumers";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { NextRequest } from "next/server";
 import * as ingestion from "../../app/api/ingestion/route.ts";
 import * as mcp from "../../app/mcp/route.ts";
@@ -19,17 +20,29 @@ export async function serveLocalIngestion() {
         res.writeHead(404).end();
         return;
       }
+      const controller = new AbortController();
+      res.on("close", () => controller.abort());
       const response = await route[req.method](
         new NextRequest(target, {
           method: req.method,
           headers: req.headers,
-          body: req.method === "POST" ? await buffer(req) : undefined,
+          signal: controller.signal,
+          // Cancelling a bounded reader must leave the socket open for the error response.
+          body: req.method === "POST" ? req.iterator({ destroyOnReturn: false }) : undefined,
+          duplex: "half",
         }),
       );
+      if (!req.complete) {
+        res.shouldKeepAlive = false;
+        req.resume();
+      }
       res.writeHead(response.status, Object.fromEntries(response.headers));
-      res.end(Buffer.from(await response.arrayBuffer()));
+      if (!response.body) return res.end();
+      res.flushHeaders();
+      await pipeline(Readable.fromWeb(response.body), res);
     } catch {
-      res.writeHead(500).end();
+      if (res.headersSent || res.destroyed) res.destroy();
+      else res.writeHead(500).end();
     }
   });
   server.listen(0, "127.0.0.1");

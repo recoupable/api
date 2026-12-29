@@ -1,19 +1,14 @@
 import { check } from "./check.mjs";
 import { connectIngestionMcp } from "./connectIngestionMcp.mjs";
+import { parseQualificationArguments } from "./parseQualificationArguments.mjs";
 import { qualifyRoyalty } from "./qualifyRoyalty.mjs";
 import { qualifyWorkbook } from "./qualifyWorkbook.ts";
 import { requestIngestionHttp } from "./requestIngestionHttp.mjs";
 import { resolvePreview } from "./resolvePreview.mjs";
 
 async function main() {
-  const [mode, deployment, commit, recoveryJob, ...extra] = process.argv.slice(2);
-  check(
-    ["check", "run", "royalty", "recover"].includes(mode) &&
-      deployment &&
-      commit &&
-      !extra.length &&
-      (mode === "recover" ? /^[a-f0-9]{64}$/.test(recoveryJob ?? "") : !recoveryJob),
-    "Usage: node scripts/ingestion-qualification/run.mjs <check|run|royalty|recover> <deployment ID> <commit SHA> [queued inventory job ID for recover]",
+  const { mode, deployment, commit, recoveryJob } = parseQualificationArguments(
+    process.argv.slice(2),
   );
   const origin = resolvePreview(deployment, commit);
   const previewHeaders = {};

@@ -46,7 +46,21 @@ test.each(["ready", "held"])(
       next_after: null,
     };
     const values = {
-      imports: { imports: [{ ...first, ...evidence }], next_after: null },
+      imports: {
+        imports: [
+          {
+            ...first,
+            filename: body.source.filename,
+            format: body.source.format,
+            status: evidence.status,
+            source_sha256: evidence.source_sha256,
+            rows_read: evidence.rows_read,
+            rows_output: evidence.rows_output,
+            gold_sha256: evidence.gold_sha256,
+          },
+        ],
+        next_after: null,
+      },
       records: page,
       gold: { job_id: first.job_id, stage: "gold", artifact },
       silver: {
@@ -87,6 +101,15 @@ test.each(["ready", "held"])(
     await verifyWorkbookPublication(options);
     assert.deepEqual(denied.sort(), ["bronze", "gold", "imports", "records", "silver"]);
     assert.deepEqual(unavailable.sort(), state === "held" ? ["gold", "records"] : []);
+    // The public import projection omits these fields today. Reject disagreement if exposed.
+    const entry = values.imports.imports[0];
+    for (const field of ["engine_version", "contract_sha256", "silver_sha256"]) {
+      entry[field] = "wrong";
+      await assert.rejects(() => verifyWorkbookPublication(options), /import/i);
+      entry[field] = evidence[field];
+      await verifyWorkbookPublication(options);
+      delete entry[field];
+    }
     // A matching digest cannot establish that either sheet survived processing.
     const savedSilver = values.silver.artifact;
     values.silver.artifact = { records: [] };

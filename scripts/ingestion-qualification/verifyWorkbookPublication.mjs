@@ -1,44 +1,13 @@
 import { hash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { check } from "./check.mjs";
+import { createWorkbookReadback } from "./createWorkbookReadback.mjs";
 import { expected } from "./fixture.mjs";
 
-export async function verifyWorkbookPublication({
-  state,
-  body,
-  first,
-  readMcp,
-  evidence,
-  http,
-  params,
-  key,
-  outsider,
-  expectDenied,
-  expectUnavailable,
-}) {
+export async function verifyWorkbookPublication(options) {
+  const { state, body, first, evidence } = options;
   const { job_id, dataset_id } = first;
-  const read = async (args, heldOutput = false) => {
-    const request =
-      args.action === "artifact"
-        ? { ...params, stage: args.stage }
-        : { organization_id: params.organization_id, ...args };
-    await http({ params: request, key: outsider, statuses: [403] });
-    await expectDenied(args);
-    if (heldOutput) {
-      await http({ params: request, key, statuses: [409] });
-      await expectUnavailable(args);
-      return;
-    }
-    const response = await http({ params: request, key, statuses: [200] });
-    const result = await readMcp(args);
-    check(isDeepStrictEqual(result, response.body), "HTTP and MCP readback differ");
-    if (args.action === "artifact") {
-      check(result.job_id === job_id && result.stage === args.stage, "Wrong artifact job or stage");
-      return result.artifact;
-    }
-    return result;
-  };
-
+  const read = createWorkbookReadback(options);
   const bronze = await read({ action: "artifact", job_id, stage: "bronze" });
   check(
     bronze.source_sha256 === evidence.source_sha256 &&
@@ -71,6 +40,12 @@ export async function verifyWorkbookPublication({
       entry.job_id === job_id &&
       entry.dataset_id === dataset_id &&
       entry.status === state &&
+      entry.filename === body.source.filename &&
+      entry.format === body.source.format &&
+      // The current imports projection omits these result fields. Compare any it returns.
+      ["engine_version", "contract_sha256", "silver_sha256"].every(
+        field => !Object.hasOwn(entry, field) || entry[field] === evidence[field],
+      ) &&
       entry.source_sha256 === evidence.source_sha256 &&
       entry.gold_sha256 === evidence.gold_sha256 &&
       entry.rows_read === evidence.rows_read &&

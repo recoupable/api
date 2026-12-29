@@ -2,12 +2,26 @@ import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import { hashIngestionValue } from "../../lib/ingestion/hashIngestionValue.ts";
 import { qualifyWorkbook } from "./qualifyWorkbook.ts";
+import { parseQualificationArguments } from "./parseQualificationArguments.mjs";
 
 const organization = "11111111-1111-4111-8111-111111111111";
 const deployment = "dpl_test";
 const job = hashIngestionValue({
   scope: "organization/" + organization,
   idempotency_key: deployment + "-inventory-ready",
+});
+
+test("only recovery mode accepts a job ID and requires exactly one", () => {
+  const commit = "c".repeat(40);
+  const args = ["recover", deployment, commit];
+  assert.equal(parseQualificationArguments([...args, job]).recoveryJob, job);
+  for (const extra of [[], ["bad"], [job, job]]) {
+    assert.throws(() => parseQualificationArguments([...args, ...extra]), /Usage/);
+  }
+  for (const mode of ["check", "run", "royalty"]) {
+    assert.equal(parseQualificationArguments([mode, deployment, commit]).mode, mode);
+    assert.throws(() => parseQualificationArguments([mode, deployment, commit, job]), /Usage/);
+  }
 });
 
 test.each(["unknown", "completed", "different MCP receipt"])(

@@ -13,10 +13,11 @@ pnpm exec vitest run --maxWorkers=1 --minWorkers=1 scripts/ingestion-qualificati
 pnpm typecheck:ingestion
 ```
 
-The first command owns a temporary PostgreSQL cluster, a private socket, a password-protected loopback port for the destination tests, and an ephemeral HTTP listener. It initializes minimal prerequisite tables, applies the site activity and both catalog migrations, runs one test worker and removes the cluster on exit. It uses no provider credentials or configured database URL. The second command runs the regular suites. The database cases opt in only when the fixture supplies their connections.
+The first command owns a temporary PostgreSQL cluster, a private socket, a password-protected loopback port for the destination tests, and an ephemeral HTTP listener. It initializes minimal prerequisite tables, applies the site activity and both catalog migrations, runs one test worker and removes the cluster on exit. It uses no provider credentials or pre-existing database URL. It generates a temporary password and passes its own disposable loopback URL to the destination tests. The second command runs the regular suites. The database cases opt in only when the fixture supplies their connections.
 
 - Real components include HTTP over loopback, the API and MCP route handlers, the MCP SDK client, API-key hashing and account authorization, the ingestion tool, the workflow and step functions, and the SQL catalog and rate counter under the service role.
 - Synthetic accounts have disjoint memberships. Local adapters stand in for key and membership lookups, Supabase Storage and RPC transport, Redis time and leases, and hosted Workflow scheduling. The test drops a database acknowledgement after commit, observes the private job still queued, retries within and after the simulated lease and compares the original catalog page with the recovered one. A valid marker short-circuits the retried worker. An invalid or mismatched marker stops it without rewriting evidence.
+- The public import list includes the source and gold digests and row counts. It omits the engine version and the contract and silver digests. HTTP and MCP job receipts include all three. The local test checks the entire persisted SQL result against those receipts for held and recovered imports and compares the result before and after replay.
 - The destination tests exercise the PostgreSQL adapter in a separate disposable database. Each configured external destination still needs its own authorized identity, commit, rollback and replay checks.
 
 ## Hosted verification

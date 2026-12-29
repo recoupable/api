@@ -14,17 +14,24 @@ cleanup() {
   rm -rf -- "$root"
 }
 trap cleanup EXIT
-port="$(node -e 'const s=require("node:net").createServer(); s.listen(0,"127.0.0.1",()=>{console.log(s.address().port); s.close()})')"
 node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))' >"$root/password"
 # Unix socket for the catalog. Only the existing destination test uses password-protected loopback.
 env -i LC_ALL=C PATH="$PATH" "$pg_bin/initdb" --no-sync --no-locale -E UTF8 --wal-segsize=1 \
   -D "$root/data" -U ingestion_fixture --auth-local=trust --auth-host=scram-sha-256 \
   --pwfile="$root/password" >"$root/init.log"
-env -i LC_ALL=C PATH="$PATH" "$pg_bin/pg_ctl" -D "$root/data" -l "$root/server.log" -w \
-  -o "-k $root -p $port -h 127.0.0.1 -c shared_buffers=8MB -c max_connections=12 -c min_wal_size=2MB -c max_wal_size=16MB" start >/dev/null || {
-  tail -5 "$root/server.log" >&2
-  exit 1
-}
+# Another process may claim the loopback port between probing it and PostgreSQL binding it.
+for attempt in 1 2 3; do
+  port="$(node -e 'const s=require("node:net").createServer(); s.listen(0,"127.0.0.1",()=>{console.log(s.address().port); s.close()})')"
+  log="$root/server-$attempt.log"
+  if env -i LC_ALL=C PATH="$PATH" "$pg_bin/pg_ctl" -D "$root/data" -l "$log" -w \
+    -o "-k $root -p $port -h 127.0.0.1 -c shared_buffers=8MB -c max_connections=12 -c min_wal_size=2MB -c max_wal_size=16MB" start >/dev/null; then
+    break
+  fi
+  if [[ "$attempt" == 3 || -f "$root/data/postmaster.pid" ]] || ! grep -q 'could not bind .*Address already in use' "$log"; then
+    tail -5 "$log" >&2
+    exit 1
+  fi
+done
 sql() {
   env -i LC_ALL=C PATH="$PATH" "$pg_bin/psql" -X -w -q -v ON_ERROR_STOP=1 -h "$root" -p "$port" -U ingestion_fixture -d postgres
 }

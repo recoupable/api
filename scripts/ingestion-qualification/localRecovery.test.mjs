@@ -74,6 +74,16 @@ describe.runIf(socket && port)("local HTTP and MCP with disposable PostgreSQL", 
   let leaseTime = 0;
   let server, member, nonmember, admin, gateway, http;
 
+  // Public import summaries omit the full receipt. Check the persisted JSON in this fixture.
+  async function storedCompletion(jobId) {
+    const { rows } = await admin.query(
+      "SELECT result FROM public.ingestion_imports WHERE organization_id=$1 AND job_id=$2",
+      [organization, jobId],
+    );
+    assert.equal(rows.length, 1);
+    return rows[0].result;
+  }
+
   beforeAll(async () => {
     assert.match(socket, /^\/tmp\/recoup-ingestion-[A-Za-z0-9]+$/);
     assert.equal(process.env.PGUSER, "ingestion_fixture");
@@ -206,6 +216,7 @@ describe.runIf(socket && port)("local HTTP and MCP with disposable PostgreSQL", 
     await http({ key, params: { ...params, stage: "gold" }, statuses: [409] });
     const records = { action: "records", dataset_id: first.dataset_id, job_id: first.job_id };
     const committed = await member.read(records);
+    const originalReceipt = await storedCompletion(first.job_id);
     assert.equal(committed.records.length, 2);
     await http({
       key: outsider,
@@ -219,7 +230,7 @@ describe.runIf(socket && port)("local HTTP and MCP with disposable PostgreSQL", 
     assert.equal(ports.start.mock.calls.length, 1);
     leaseTime += 1;
     ports.start.mockImplementation((fn, refs) => fn(...refs));
-    await qualifyWorkbook({
+    const receipt = await qualifyWorkbook({
       state: "ready",
       deployment,
       organization,
@@ -233,6 +244,8 @@ describe.runIf(socket && port)("local HTTP and MCP with disposable PostgreSQL", 
       expectUnavailable: member.expectUnavailable,
     });
     assert.equal(ports.start.mock.calls.length, 2);
+    assert.deepEqual(receipt, originalReceipt);
+    assert.deepEqual(await storedCompletion(first.job_id), receipt);
     assert.deepEqual(ports.start.mock.calls[1][1], args);
     assert.deepEqual(await member.read(records), committed);
     assert.equal(objects.size, snapshot.size + 1);
@@ -261,7 +274,7 @@ describe.runIf(socket && port)("local HTTP and MCP with disposable PostgreSQL", 
   test("keeps a held import unpublished across duplicate requests", async () => {
     ports.start.mockImplementation((fn, refs) => fn(...refs));
     const before = ports.start.mock.calls.length;
-    await qualifyWorkbook({
+    const receipt = await qualifyWorkbook({
       state: "held",
       deployment,
       organization,
@@ -281,6 +294,7 @@ describe.runIf(socket && port)("local HTTP and MCP with disposable PostgreSQL", 
       [organization],
     );
     assert.equal(result.rows.length, 1);
+    assert.deepEqual(await storedCompletion(result.rows[0].job_id), receipt);
     assert.equal(result.rows[0].rows, 0);
     assert.ok(
       !objects.has("organization/" + organization + "/" + result.rows[0].job_id + "/gold.json"),
