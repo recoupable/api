@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
-import { actor, other, org, registration, fixture, key, range } from "./feedFixtures";
-import { harness } from "./feedHarness";
-import { emptyEvent } from "./emptyFeedEvent";
+import { actor, other, org, registration, feedFixtures, key, range } from "./feedFixtures";
+import { feedHarness } from "./feedHarness";
+import { emptyFeedEvent } from "./emptyFeedEvent";
+import type { SourceRequest } from "../feeds/types";
 
 describe("recurring ingestion", () => {
   it("registers an immutable scoped source and distinguishes expected, late and missing periods", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
     const registered = await feed.register(registration);
     expect(registered).toMatchObject({
@@ -40,10 +41,10 @@ describe("recurring ingestion", () => {
   });
 
   it("commits one population under duplicate events, explicit backfill and out-of-order corrections", async () => {
-    const { open, objects } = harness();
+    const { open, objects } = feedHarness();
     const feed = open();
     await feed.register(registration);
-    const { event, load, chunks } = fixture(3);
+    const { event, load, chunks } = feedFixtures(3);
     await Promise.all([feed.onDelivery(event, load), open().onDelivery(event, load)]);
     const before = objects.size;
     const offline = vi.fn(async () => {
@@ -66,7 +67,7 @@ describe("recurring ingestion", () => {
     expect(await feed.backfill(range, async () => event, offline)).toEqual([replay]);
     expect(objects.size).toBe(before);
     expect(offline).not.toHaveBeenCalled();
-    const old = fixture(1, key.period, ['{"station":"old","mm":9}\n']);
+    const old = feedFixtures(1, key.period, ['{"station":"old","mm":9}\n']);
     const seen = await open().onDelivery(old.event, old.load);
     expect(seen.accepted?.revision).toBe(3);
     expect(seen.occurrences).toHaveLength(2);
@@ -89,12 +90,15 @@ describe("recurring ingestion", () => {
   });
 
   it("preserves accepted pages through an outage, resumes only missing bytes and prevents mixed reads", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
     await feed.register(registration);
-    const v1 = fixture();
+    const v1 = feedFixtures();
     await feed.onDelivery(v1.event, v1.load);
-    const next = fixture(2, key.period, ['{"station":"x","mm":3}\n', '{"station":"y","mm":4}\n']);
+    const next = feedFixtures(2, key.period, [
+      '{"station":"x","mm":3}\n',
+      '{"station":"y","mm":4}\n',
+    ]);
     const load = vi.fn(async ({ page }: { page: number }) => {
       if (page === 1) throw new Error("provider private details");
       return next.chunks[page];
@@ -120,14 +124,23 @@ describe("recurring ingestion", () => {
   });
 
   it("bounds explicit backfills by cadence, distinguishes delivery gaps from confirmed no activity", async () => {
-    const h = harness();
+    const h = feedHarness();
     h.at("2026-02-28T12:00:00Z");
     const feed = h.open();
     await feed.register({ ...registration, cadence: "weekly" });
-    const first = fixture();
-    const lookup = vi.fn(async ({ period }: { period: string }) => {
+    const first = feedFixtures();
+    const expectedPeriods = [key.period, "2026-01-08", "2026-01-15"];
+    let next = 0;
+    const lookup = vi.fn(async (request: SourceRequest) => {
+      expect(request).toEqual({
+        scope: `account/${actor}`,
+        feed_id: registration.feed_id,
+        source_id: registration.source_id,
+        period: expectedPeriods[next++],
+      });
+      const { period } = request;
       if (period === key.period) return first.event;
-      if (period === "2026-01-15") return emptyEvent(1, period);
+      if (period === "2026-01-15") return emptyFeedEvent(1, period);
       return null;
     });
     const slice = { ...range, through: "2026-01-15" };
@@ -154,9 +167,9 @@ describe("recurring ingestion", () => {
     await expect(feed.backfill({ feed_id: key.feed_id }, lookup, first.load)).rejects.toThrow();
     expect(lookup).toHaveBeenCalledTimes(3);
     await expect(
-      feed.backfill(range, async () => emptyEvent(1, "2026-01-08"), first.load),
+      feed.backfill(range, async () => emptyFeedEvent(1, "2026-01-08"), first.load),
     ).rejects.toThrow();
-    expect(await feed.onDelivery(emptyEvent(2), first.load)).toMatchObject({
+    expect(await feed.onDelivery(emptyFeedEvent(2), first.load)).toMatchObject({
       status: "held",
       reason: "NO_ACTIVITY_CONFLICT",
       accepted: { revision: 1 },
@@ -164,10 +177,10 @@ describe("recurring ingestion", () => {
   });
 
   it("keeps current membership and source binding in force across operations and page reads", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open(actor, org);
     await feed.register(registration);
-    const { event, load, chunks } = fixture();
+    const { event, load, chunks } = feedFixtures();
     await expect(h.open(other, org).coverage(range)).rejects.toThrow(/denied/i);
     await expect(h.open().coverage(range)).rejects.toThrow(/not found/i);
     await expect(h.open(other).onDelivery(event, load)).rejects.toThrow(/not found/i);
@@ -203,11 +216,11 @@ describe("recurring ingestion", () => {
   });
 
   it("keeps earlier backfill progress when lookup fails and can receive an older period last", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
     await feed.register(registration);
-    const earlier = fixture();
-    const later = fixture(1, "2026-01-03");
+    const earlier = feedFixtures();
+    const later = feedFixtures(1, "2026-01-03");
     await feed.onDelivery(later.event, later.load);
     const slice = { ...range, through: later.event.period };
     const lookup = async ({ period }: { period: string }) => {
@@ -231,7 +244,7 @@ describe("recurring ingestion", () => {
             ? earlier.event
             : period === later.event.period
               ? later.event
-              : emptyEvent(1, period),
+              : emptyFeedEvent(1, period),
         earlier.load,
       );
     expect(retry.map(p => p.status)).toEqual(["accepted", "no_activity", "accepted"]);

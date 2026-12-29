@@ -1,6 +1,7 @@
 import { runIngestionPipeline, hashIngestionBytes } from "../portableIngestion";
 import type { SourceRow } from "../types";
-import { checkpointSchema, limits, type Checkpoint } from "./feedSchemas";
+import { limits } from "./feedSchemas";
+import { checkpointSchema, type Checkpoint } from "./feedEvidenceSchemas";
 import type { FeedContext, Occurrence, ReadPage } from "./types";
 
 /** Save the exact bytes before parsing. A checkpoint is durable only after both stage writes. */

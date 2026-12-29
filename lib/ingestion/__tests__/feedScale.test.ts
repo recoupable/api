@@ -163,7 +163,11 @@ it("resumes a large disk-backed delivery under page, row and memory budgets", as
       source.update(await readback.readPage({ ...key, stage: "bronze", page }));
       const gold = await readback.readPage({ ...key, stage: "gold", page });
       const { records } = JSON.parse(Buffer.from(gold).toString());
-      expect(records[0]).toEqual({ sku: String(rows).padStart(7, "0"), units: "3" });
+      const expected = Array.from({ length: recordsPerPage }, (_, row) => ({
+        sku: String(page * recordsPerPage + row).padStart(7, "0"),
+        units: "3",
+      }));
+      expect(records).toStrictEqual(expected);
       rows += records.length;
       sample();
     }

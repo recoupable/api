@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { vi } from "vitest";
 
-export const actor = "11111111-1111-4111-8111-111111111111";
+export const actor = "aaaaaaaa-1111-4111-8111-111111111111";
 export const other = "22222222-2222-4222-8222-222222222222";
-export const org = "33333333-3333-4333-8333-333333333333";
+export const org = "bbbbbbbb-3333-4333-8333-333333333333";
 export const registration = {
   feed_id: "gauges",
   source_id: "observatory",
@@ -26,7 +26,7 @@ export const registration = {
 export const key = { feed_id: "gauges", period: "2026-01-01" };
 export const range = { feed_id: key.feed_id, from: key.period, through: key.period };
 
-export function fixture(
+export function feedFixtures(
   revision = 1,
   period = key.period,
   lines = ['{"station":"001","mm":0.1}\r\n', '{"station":"002","mm":"0.2"}\n'],

@@ -1,6 +1,7 @@
 import type { IngestionDependencies } from "../types";
 import type { createFeedStore } from "./createFeedStore";
-import type { FeedEvent, Receipt, Registration } from "./feedSchemas";
+import type { Registration } from "./feedSchemas";
+import type { FeedEvent, Receipt } from "./feedEventSchemas";
 
 export type FeedDependencies = Pick<IngestionDependencies, "store" | "authorize"> & {
   now?: () => Date;

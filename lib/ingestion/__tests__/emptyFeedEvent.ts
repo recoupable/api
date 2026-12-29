@@ -1,6 +1,6 @@
 import { key } from "./feedFixtures";
 
-export function emptyEvent(revision: number, period = key.period) {
+export function emptyFeedEvent(revision: number, period = key.period) {
   return {
     ...key,
     period,

@@ -1,5 +1,5 @@
 import { hashIngestionValue } from "../hashIngestionValue";
-import { checkpointSchema, resultSchema, retrySchema } from "./feedSchemas";
+import { checkpointSchema, resultSchema, retrySchema } from "./feedEvidenceSchemas";
 import { feedOccurrences } from "./feedOccurrences";
 import type { FeedContext, Occurrence, Period } from "./types";
 

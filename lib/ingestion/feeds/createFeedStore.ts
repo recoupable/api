@@ -9,10 +9,16 @@ import { writeIngestionArtifact } from "../writeIngestionArtifact";
 export function createFeedStore(store: ArtifactStore, prefix: string) {
   const encode = (key: string, value: unknown) =>
     Buffer.from(JSON.stringify({ value, sha256: hashIngestionValue({ key, value }) }));
+  const readBounded = async (key: string) => {
+    const bytes = await store.read(key);
+    if (bytes && bytes.byteLength > INGESTION_MAX_ARTIFACT_BYTES)
+      throw new Error("Feed artifact size limit");
+    return bytes;
+  };
   return {
     async read<T>(path: string, schema: z.ZodType<T>): Promise<T | null> {
       const key = `${prefix}/${path}`;
-      const bytes = await store.read(key);
+      const bytes = await readBounded(key);
       if (!bytes) return null;
       try {
         const doc = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -34,7 +40,7 @@ export function createFeedStore(store: ArtifactStore, prefix: string) {
       return writeIngestionArtifact(store, key, encode(key, value));
     },
     async bytes(path: string, digest: string) {
-      const bytes = await store.read(`${prefix}/${path}`);
+      const bytes = await readBounded(`${prefix}/${path}`);
       if (bytes && hashIngestionBytes(bytes) !== digest)
         throw new Error("Feed artifact integrity check failed");
       return bytes;

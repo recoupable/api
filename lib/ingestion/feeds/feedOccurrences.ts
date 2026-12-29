@@ -1,5 +1,6 @@
 import { hashIngestionValue } from "../hashIngestionValue";
-import { limits, receiptSchema } from "./feedSchemas";
+import { limits } from "./feedSchemas";
+import { receiptSchema } from "./feedEventSchemas";
 import type { Delivery, FeedContext, Occurrence } from "./types";
 
 /** Atomic create on the next contiguous slot serializes racing claims without a mutable cursor. */

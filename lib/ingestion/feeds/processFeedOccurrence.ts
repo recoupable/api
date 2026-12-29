@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { evaluateIngestionControls } from "../evaluateIngestionControls";
 import { hashIngestionValue } from "../hashIngestionValue";
 import type { SourceRow } from "../types";
-import { limits, resultSchema, type FeedIssue, type FeedResult } from "./feedSchemas";
+import { limits } from "./feedSchemas";
+import { resultSchema, type FeedIssue, type FeedResult } from "./feedEvidenceSchemas";
 import { processFeedPage } from "./processFeedPage";
 import type { FeedContext, Occurrence, ReadPage } from "./types";
 

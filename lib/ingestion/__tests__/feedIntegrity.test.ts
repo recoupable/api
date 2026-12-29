@@ -1,22 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
-import { registration, fixture, key, range } from "./feedFixtures";
-import { harness } from "./feedHarness";
-import { emptyEvent } from "./emptyFeedEvent";
+import { registration, feedFixtures, key, range } from "./feedFixtures";
+import { feedHarness } from "./feedHarness";
+import { emptyFeedEvent } from "./emptyFeedEvent";
 
 describe("feed processing and evidence boundaries", () => {
   it("checks exact totals and normalized keys across pages, retaining original and silver on a hold", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
     await feed.register({
       ...registration,
       contract: { ...registration.contract, controls: [{ field: "rain", expected: "0.3" }] },
     });
-    const good = fixture();
+    const good = feedFixtures();
     expect(await feed.onDelivery(good.event, good.load)).toMatchObject({
       status: "accepted",
       accepted: { controls: [{ field: "rain", actual: "0.3", passed: true }] },
     });
-    const duplicate = fixture(2, key.period, [
+    const duplicate = feedFixtures(2, key.period, [
       '{"station":"A","mm":0.1}\n',
       '{"station":"A","mm":0.2}\n',
     ]);
@@ -36,14 +36,14 @@ describe("feed processing and evidence boundaries", () => {
       Buffer.from(await feed.readPage({ ...page, stage: "silver" })).toString(),
     );
     expect(silver.records[0]).toMatchObject({ source_row: 1, values: { site: "A" } });
-    const wrong = fixture(3, key.period, ['{"station":"B","mm":9}\n']);
+    const wrong = feedFixtures(3, key.period, ['{"station":"B","mm":9}\n']);
     expect(await feed.onDelivery(wrong.event, wrong.load)).toMatchObject({
       status: "held",
       reason: "CONTROL_FAILED",
       latest: { controls: [{ actual: "9", passed: false }] },
       accepted: { revision: 1 },
     });
-    const malformed = fixture(4, key.period, [
+    const malformed = feedFixtures(4, key.period, [
       '{"station":"C","mm":"oops"}\n',
       '{"station":"D","mm":1}\n',
     ]);
@@ -63,8 +63,8 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("fails closed on undeclared behavior, bad dates, oversized input and unconfirmed emptiness", async () => {
-    const feed = harness().open();
-    const { event, load } = fixture();
+    const feed = feedHarness().open();
+    const { event, load } = feedFixtures();
     await expect(feed.register({ ...registration, feed_id: "../other" })).rejects.toThrow();
     await expect(feed.register({ ...registration, delivery: "cron" })).rejects.toThrow();
     await expect(feed.register({ ...registration, format: "csv" })).rejects.toThrow();
@@ -92,26 +92,31 @@ describe("feed processing and evidence boundaries", () => {
       { source_sha256: "bad" },
     ])
       await expect(feed.onDelivery({ ...event, ...change }, load)).rejects.toThrow();
-    await expect(feed.onDelivery({ ...emptyEvent(1), confirmation: "" }, load)).rejects.toThrow();
+    await expect(
+      feed.onDelivery({ ...emptyFeedEvent(1), confirmation: "" }, load),
+    ).rejects.toThrow();
     expect(load).not.toHaveBeenCalled();
     expect(await feed.coverage(range)).toMatchObject([{ status: "missing" }]);
   });
 
   it("rejects split records, incomplete row counts and a wrong whole-source digest", async () => {
-    const feed = harness().open();
+    const feed = feedHarness().open();
     await feed.register(registration);
-    const split = fixture(1, key.period, ['{"station":"A","mm":1}', '{"station":"B","mm":2}\n']);
+    const split = feedFixtures(1, key.period, [
+      '{"station":"A","mm":1}',
+      '{"station":"B","mm":2}\n',
+    ]);
     expect(await feed.onDelivery(split.event, split.load)).toMatchObject({
       reason: "PAGE_BOUNDARY_INVALID",
       accepted: null,
     });
-    const under = fixture(2);
+    const under = feedFixtures(2);
     expect(await feed.onDelivery({ ...under.event, expected_rows: 5 }, under.load)).toMatchObject({
       status: "held",
       reason: "ROW_COUNT_MISMATCH",
       accepted: null,
     });
-    const mismatch = fixture(3);
+    const mismatch = feedFixtures(3);
     expect(
       await feed.onDelivery({ ...mismatch.event, source_sha256: "a".repeat(64) }, mismatch.load),
     ).toMatchObject({
@@ -123,10 +128,10 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("does not pin incorrect bytes and refuses altered originals, checkpoints and accepted output", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
     await feed.register(registration);
-    const { event, load } = fixture();
+    const { event, load } = feedFixtures();
     const damaged = await feed.onDelivery(event, async () => Buffer.from("bad page"));
     expect(damaged).toMatchObject({
       reason: "PAGE_MISMATCH",
@@ -166,10 +171,10 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("recovers after staging and before publication without needing the provider again", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
     await feed.register(registration);
-    const { event, load } = fixture();
+    const { event, load } = feedFixtures();
     const original = h.store.create;
     let fail = "/1/checkpoint.json";
     h.store.create = async (path, bytes) => {
@@ -207,12 +212,12 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("uses immutable receipts for duplicate notices and revalidates the staged source on explicit replay", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
     const config = await feed.register(registration);
     const saved = [...h.objects.entries()].find(([path]) => path.endsWith("/registration.json"))!;
     expect(JSON.parse(Buffer.from(saved[1]).toString()).value.limits).toEqual(config.limits);
-    const { event, load, chunks } = fixture();
+    const { event, load, chunks } = feedFixtures();
     const receipt = await feed.onDelivery(event, load);
     expect(receipt.latest).toMatchObject({
       expected_bytes: chunks[0].length + chunks[1].length,
@@ -231,9 +236,9 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("converges when a competing attempt finishes between the first two storage reads", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
-    const { event, load } = fixture();
+    const { event, load } = feedFixtures();
     await feed.register(registration);
     const original = h.store.read;
     let nested = false;
@@ -254,7 +259,7 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("applies filtered controls across pages and holds a null or absent match", async () => {
-    const feed = harness().open();
+    const feed = feedHarness().open();
     await feed.register({
       ...registration,
       contract: {
@@ -266,10 +271,10 @@ describe("feed processing and evidence boundaries", () => {
         controls: [{ field: "rain", expected: "0.1", where: { site: "001" } }],
       },
     });
-    const first = fixture();
+    const first = feedFixtures();
     expect(await feed.onDelivery(first.event, first.load)).toMatchObject({ status: "accepted" });
     for (const revision of [2, 3]) {
-      const bad = fixture(revision, key.period, [
+      const bad = feedFixtures(revision, key.period, [
         revision === 2 ? '{"station":"001","mm":null}\n' : '{"station":"002","mm":0.1}\n',
       ]);
       expect(await feed.onDelivery(bad.event, bad.load)).toMatchObject({
@@ -282,9 +287,9 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("rechecks authority after the last checkpoint and before selecting a revision", async () => {
-    const h = harness();
+    const h = feedHarness();
     const feed = h.open();
-    const { event, load } = fixture();
+    const { event, load } = feedFixtures();
     await feed.register(registration);
     const original = h.store.create;
     h.store.create = async (path, bytes) => {
@@ -305,14 +310,14 @@ describe("feed processing and evidence boundaries", () => {
   });
 
   it("caps a period's history without losing earlier receipts or accepting an unrecorded revision", async () => {
-    const { open } = harness();
+    const { open } = feedHarness();
     const feed = open();
     const { limits } = await feed.register(registration);
-    for (let i = 1; i <= limits.versions_per_period; i++) await feed.onDelivery(emptyEvent(i));
-    await expect(feed.onDelivery(emptyEvent(limits.versions_per_period + 1))).rejects.toThrow(
+    for (let i = 1; i <= limits.versions_per_period; i++) await feed.onDelivery(emptyFeedEvent(i));
+    await expect(feed.onDelivery(emptyFeedEvent(limits.versions_per_period + 1))).rejects.toThrow(
       /version limit/i,
     );
-    const view = await open().onDelivery(emptyEvent(1));
+    const view = await open().onDelivery(emptyFeedEvent(1));
     expect(view.occurrences).toHaveLength(limits.versions_per_period);
     expect(view.latest?.revision).toBe(limits.versions_per_period);
     expect(view.status).toBe("no_activity");

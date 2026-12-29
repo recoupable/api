@@ -1,5 +1,5 @@
 import { feedOccurrences } from "./feedOccurrences";
-import { checkpointSchema, retrySchema } from "./feedSchemas";
+import { checkpointSchema, retrySchema } from "./feedEvidenceSchemas";
 import type { FeedContext, Period } from "./types";
 
 /** Return the original event and its per-page evidence without exposing storage locations or rows. */
