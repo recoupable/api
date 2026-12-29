@@ -2,13 +2,14 @@ import { z } from "zod";
 import { isSafeHttpUrl } from "@/lib/arweave/isSafeHttpUrl";
 
 const text = z.string().trim().min(1).max(2000);
-const mediaUrl = z
+export const mediaUrl = z
   .string()
   .url()
   .max(4000)
   .refine(value => {
+    if (!isSafeHttpUrl(value)) return false;
     const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && isSafeHttpUrl(value);
+    return url.protocol === "https:" && !url.username && !url.password;
   }, "Use an HTTPS media URL on a public host");
 const date = z.iso
   .date()

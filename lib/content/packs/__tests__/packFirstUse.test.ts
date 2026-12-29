@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createPackRecoverySnapshot } from "./createPackRecoverySnapshot";
 import { processPackOperation } from "../processPackOperation";
 import { runPackCommand } from "@/lib/supabase/release_pack_jobs/runPackCommand";
 import { importPackSources } from "../importPackSources";
@@ -302,9 +303,10 @@ describe("new-buyer pack acceptance fixture", () => {
       const asset = fixture.saved.assets[0];
       asset.id = crypto.randomUUID();
       asset.status = status;
-      asset.provider_state = {
-        image_submission_0: { state: "accepted", request_id: "receipt", model: "original-route" },
-      };
+      const accepted = createPackRecoverySnapshot().assets[0];
+      asset.attempt = accepted.attempt;
+      asset.billed_credits = accepted.billed_credits;
+      asset.provider_state = { image_submission_0: accepted.provider_state.image_submission_0 };
       fixture.saved.job.quote.retry_asset_id = asset.id;
       delete fixture.saved.job.quote.execution_config;
       vi.mocked(runPackCommand).mockClear();
@@ -349,7 +351,11 @@ describe("new-buyer pack acceptance fixture", () => {
     const asset = fixture.saved.assets[0];
     asset.id = crypto.randomUUID();
     asset.status = "uncertain";
-    asset.provider_state = { image_submission_0: { state: "accepted", request_id: "receipt" } };
+    const accepted = createPackRecoverySnapshot().assets[0];
+    asset.attempt = accepted.attempt;
+    asset.billed_credits = accepted.billed_credits;
+    asset.provider_state = { image_submission_0: accepted.provider_state.image_submission_0 };
+    delete asset.provider_state.image_submission_0.model;
     vi.mocked(runPackCommand).mockClear();
     await expect(
       processPackOperation("owner", "retry", {

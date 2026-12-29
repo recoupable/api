@@ -39,7 +39,7 @@ export function createPackRecoverySnapshot(): PackSnapshot {
         request_id: "retained",
         model: "original-image-route",
         charge_credits: plan.credits,
-        input_sha256: "original-input",
+        input_sha256: "1".repeat(64),
       },
       caption: "Retained caption",
     },

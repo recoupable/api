@@ -266,6 +266,7 @@ function reviewedVideo() {
       state: "complete",
       request_id: "motion-request",
       model: "original-motion",
+      input_sha256: "2".repeat(64),
       charge_credits: motionCharge,
       data: { video: { url: motion } },
     },
@@ -302,5 +303,154 @@ it("rejects a different motion result even if the image receipt matches", async 
   asset.provider_state.motion = "https://example.invalid/different.mp4";
   await expect(producePackAssetStep(actor, job, asset.id, true)).rejects.toThrow(/reconcil/i);
   expect(vi.mocked(runPackCommand).mock.calls.map(c => c[1])).toEqual(["read"]);
+  expect(inspectPackMedia).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["no result", { data: undefined }],
+  ["an empty result", { data: { images: [] } }],
+  ["the wrong media type", { data: { video: { url: "https://example.invalid/f.mp4" } } }],
+  ["an invalid result URL", { data: { images: [{ url: "not-a-url" }] } }],
+])("stops a completed submission with %s before resuming generation", async (_label, patch) => {
+  const { saved, asset } = rendered();
+  delete asset.provider_state.images;
+  delete asset.provider_state.composition;
+  Object.assign(asset.provider_state.image_submission_0 as object, patch);
+  await expect(producePackAssetStep(actor, saved.job, asset.id, true)).rejects.toThrow(/reconcil/i);
+  expect(vi.mocked(runPackCommand).mock.calls.map(c => c[1])).toEqual(["read"]);
+  expect(inspectPackMedia).not.toHaveBeenCalled();
+});
+
+const retained = { url: "https://example.invalid/image.png" };
+it.each([
+  ["missing charge", { charge_credits: undefined }],
+  ["fractional charge", { charge_credits: 0.5 }],
+  ["mismatched charge", { charge_credits: 1 }],
+  ["missing route", { model: undefined }],
+  ["malformed input fingerprint", { input_sha256: "wrong" }],
+  ["oversized request ID", { request_id: "x".repeat(2048) }],
+  ["unexpected receipt field", { approved: true }],
+  ["unexpected data field", { data: { images: [retained], approved: true } }],
+  ["unexpected file field", { data: { images: [{ ...retained, approved: true }] } }],
+  ["two results", { data: { images: [retained, retained] } }],
+])("refuses a reviewed image receipt with %s", async (_label, patch) => {
+  const { saved, asset } = rendered();
+  asset.provider_state.inspection = review;
+  Object.assign(asset.provider_state.image_submission_0 as object, patch);
+  await expect(producePackAssetStep(actor, saved.job, asset.id, true)).rejects.toThrow(/reconcil/i);
+  expect(vi.mocked(runPackCommand).mock.calls.map(c => c[1])).toEqual(["read"]);
+  expect(isPackAssetUsable(asset)).toBe(false);
+});
+
+it("accepts documented image and video metadata without refetching either result", async () => {
+  const { job, asset } = reviewedVideo();
+  const state = asset.provider_state;
+  Object.assign(state.image_submission_0 as object, {
+    data: {
+      images: [
+        {
+          ...retained,
+          content_type: "image/png",
+          file_name: null,
+          file_size: 500,
+          width: 9,
+          height: 16,
+        },
+      ],
+    },
+  });
+  Object.assign(state.motion_submission as object, {
+    data: {
+      video: {
+        url: state.motion,
+        content_type: "video/mp4",
+        file_name: "fixture.mp4",
+        file_size: 500,
+      },
+      expanded_prompt: null,
+      timings: { inference: 1.1 },
+    },
+  });
+  await producePackAssetStep(actor, job, asset.id, true);
+  expect(isPackAssetUsable(asset)).toBe(true);
+  expect(inspectPackMedia).not.toHaveBeenCalled();
+});
+
+it.each(["duplicate ID", "offsetting charges", "extra result"] as const)(
+  "rejects a video with %s even if the asset total matches",
+  async defect => {
+    const { job, asset } = reviewedVideo();
+    const image = asset.provider_state.image_submission_0 as {
+      request_id: string;
+      charge_credits: number;
+    };
+    const motion = asset.provider_state.motion_submission as {
+      request_id: string;
+      charge_credits: number;
+    };
+    if (defect === "duplicate ID") motion.request_id = image.request_id;
+    if (defect === "offsetting charges") {
+      image.charge_credits++;
+      motion.charge_credits--;
+    }
+    if (defect === "extra result")
+      Object.assign(motion, {
+        data: { video: { url: asset.provider_state.motion }, images: [retained] },
+      });
+    await expect(producePackAssetStep(actor, job, asset.id, true)).rejects.toThrow(/reconcil/i);
+    expect(vi.mocked(runPackCommand).mock.calls.map(c => c[1])).toEqual(["read"]);
+  },
+);
+
+it.each([
+  "receipt still pending",
+  "other images",
+  "misplaced motion",
+  "unowned composition",
+] as const)(
+  "stops inconsistent retained phases before asking for a new review (%s)",
+  async defect => {
+    const { saved, asset } = rendered();
+    const state = asset.provider_state;
+    if (defect === "receipt still pending")
+      state.image_submission_0 =
+        createPackRecoverySnapshot().assets[0].provider_state.image_submission_0;
+    if (defect === "other images") state.images = ["https://example.invalid/other.png"];
+    if (defect === "misplaced motion") state.motion = "https://example.invalid/other.mp4";
+    if (defect === "unowned composition")
+      state.composition = {
+        files: [{ ...file, storage_key: "another/release-packs/result.png" }],
+        probe: {},
+      };
+    await expect(producePackAssetStep(actor, saved.job, asset.id, true)).rejects.toThrow(
+      /reconcil/i,
+    );
+    expect(vi.mocked(runPackCommand).mock.calls.map(c => c[1])).toEqual(["read"]);
+    expect(inspectPackMedia).not.toHaveBeenCalled();
+  },
+);
+
+it("rejects an acknowledgement with different billing on the same asset attempt", async () => {
+  const { saved, asset, command } = rendered();
+  vi.mocked(runPackCommand).mockImplementation(async (...args) => {
+    const result = await command(...args);
+    if (args[1] === "finish_asset") {
+      asset.billed_credits = asset.credits - 1;
+      throw new Error("Confirmation lost");
+    }
+    return result;
+  });
+  await expect(producePackAssetStep(actor, saved.job, asset.id, true)).rejects.toThrow(
+    "Confirmation lost",
+  );
+  expect(vi.mocked(runPackCommand).mock.calls.filter(c => c[1] === "finish_asset")).toHaveLength(1);
+});
+
+it("reconciles a fully recorded legacy video against its saved line items", async () => {
+  const { job, asset } = reviewedVideo();
+  Reflect.deleteProperty(job.quote!, "execution_config");
+  Reflect.deleteProperty(job.quote!, "execution_config_digest");
+  await producePackAssetStep(actor, job, asset.id, true);
+  expect(isPackAssetUsable(asset)).toBe(true);
   expect(inspectPackMedia).not.toHaveBeenCalled();
 });

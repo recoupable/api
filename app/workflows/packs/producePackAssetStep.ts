@@ -53,6 +53,8 @@ export async function producePackAssetStep(
       if (
         recorded &&
         sameRun(saved.job) &&
+        recorded.credits === asset.credits &&
+        recorded.billed_credits === asset.credits &&
         isDeepStrictEqual(recorded.provider_state, asset.provider_state) &&
         isDeepStrictEqual(recorded.qa, asset.provider_state.inspection) &&
         recorded.caption === asset.provider_state.caption &&
