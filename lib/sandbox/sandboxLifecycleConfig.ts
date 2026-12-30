@@ -27,6 +27,14 @@ export const SANDBOX_EXPIRES_BUFFER_MS = 10_000;
 export const SANDBOX_LIFECYCLE_MIN_SLEEP_MS = 5_000;
 
 /**
+ * Floor on the sleep while a chat turn keeps the sandbox busy past its due
+ * time. Each wake costs two workflow steps and three database reads, so this
+ * is longer than the default floor. It is also the longest a sandbox can stay
+ * up after a long turn ends before the workflow notices.
+ */
+export const SANDBOX_LIFECYCLE_ACTIVE_TURN_SLEEP_MS = 60_000;
+
+/**
  * How far past the calculated due time a session's `lifecycle_run_id`
  * may sit before the kick logic considers the run dead and reclaims
  * the lease. Prevents a crashed workflow from blocking future kicks

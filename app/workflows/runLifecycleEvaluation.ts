@@ -12,12 +12,14 @@ import type {
  *
  * @param sessionId - The session whose sandbox to evaluate.
  * @param reason - Why the workflow was triggered (for logging only).
+ * @param runId - The lease this workflow run owns.
  * @returns The result of this single evaluation pass.
  */
 export async function runLifecycleEvaluation(
   sessionId: string,
   reason: SandboxLifecycleReason,
+  runId?: string,
 ): Promise<SandboxLifecycleEvaluationResult> {
   "use step";
-  return evaluateSandboxLifecycle(sessionId, reason);
+  return evaluateSandboxLifecycle(sessionId, reason, runId);
 }

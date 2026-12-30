@@ -1,3 +1,4 @@
+import { computeExpiryDueAtMs } from "@/lib/sandbox/computeExpiryDueAtMs";
 import { getLifecycleDueAtMs } from "@/lib/sandbox/getLifecycleDueAtMs";
 import { hasRuntimeSandboxState } from "@/lib/sandbox/hasRuntimeSandboxState";
 import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
@@ -5,13 +6,14 @@ import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
 interface LifecycleWakeDecision {
   shouldContinue: boolean;
   wakeAtMs?: number;
+  expiryDueAtMs?: number | null;
   reason?: string;
 }
 
 /**
  * Workflow step run at the top of each `sandboxLifecycleWorkflow`
  * iteration. Reads the session, decides whether to continue looping,
- * and (when continuing) returns the next wake time. Bails when a
+ * and (when continuing) returns the next wake and expiry times. Bails when a
  * concurrent kick has overwritten `lifecycle_run_id` with a different
  * value — that newer run is now responsible for the session.
  *
@@ -44,5 +46,9 @@ export async function computeLifecycleWakeDecision(
     return { shouldContinue: false, reason: "run-replaced" };
   }
 
-  return { shouldContinue: true, wakeAtMs: getLifecycleDueAtMs(session) };
+  return {
+    shouldContinue: true,
+    wakeAtMs: getLifecycleDueAtMs(session),
+    expiryDueAtMs: computeExpiryDueAtMs(session),
+  };
 }

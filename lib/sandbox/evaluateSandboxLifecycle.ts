@@ -5,6 +5,7 @@ import { getLifecycleDueAtMs } from "@/lib/sandbox/getLifecycleDueAtMs";
 import { getPersistentSandboxName } from "@/lib/sandbox/getPersistentSandboxName";
 import { hasActiveStreamForSession } from "@/lib/sandbox/hasActiveStreamForSession";
 import { hasRuntimeSandboxState } from "@/lib/sandbox/hasRuntimeSandboxState";
+import { isLifecycleLeaseLost } from "@/lib/sandbox/isLifecycleLeaseLost";
 import { restoreActiveLifecycleState } from "@/lib/sandbox/restoreActiveLifecycleState";
 import { wasLifecycleTimingExtended } from "@/lib/sandbox/wasLifecycleTimingExtended";
 import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
@@ -24,8 +25,9 @@ import type { Json } from "@/types/database.types";
  *
  * Returns:
  *   - `skipped` with a reason — workflow re-evaluates on the next
- *     iteration (for `not-due-yet`) or terminates (for terminal
- *     reasons like `session-not-found`)
+ *     iteration (for `not-due-yet` and `active-workflow`) or
+ *     terminates (for terminal reasons like `session-not-found`, or
+ *     `run-replaced` when `runId` no longer holds the lease)
  *   - `hibernated` — sandbox was stopped, session row updated
  *   - `failed` — an error occurred mid-evaluation; row's
  *     `lifecycle_state` is set to `"failed"` for self-healing on
@@ -34,6 +36,7 @@ import type { Json } from "@/types/database.types";
 export async function evaluateSandboxLifecycle(
   sessionId: string,
   reason: SandboxLifecycleReason,
+  runId?: string,
 ): Promise<SandboxLifecycleEvaluationResult> {
   const rows = await selectSessions({ id: sessionId });
   if (!rows) return { action: "failed", reason: "session-query-failed" };
@@ -50,6 +53,10 @@ export async function evaluateSandboxLifecycle(
   }
   if ((sandboxState as { type?: unknown }).type !== "vercel") {
     return { action: "skipped", reason: "unsupported-sandbox-type" };
+  }
+
+  if (runId !== undefined && isLifecycleLeaseLost(session, runId)) {
+    return { action: "skipped", reason: "run-replaced" };
   }
 
   if (Date.now() < getLifecycleDueAtMs(session)) {
