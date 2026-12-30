@@ -1,7 +1,8 @@
 import * as path from "path";
 import type { Sandbox } from "@/lib/sandbox/interface";
-import { loadSkillFiles } from "@/lib/skills/loadSkillFiles";
-import { parseSkillFrontmatter } from "@/lib/skills/parseSkillFrontmatter";
+import { createSandboxRetry } from "@/lib/sandbox/createSandboxRetry";
+import { isMissingSandboxFileError } from "@/lib/sandbox/isMissingSandboxFileError";
+import { loadSkillHeaders } from "@/lib/skills/loadSkillHeaders";
 import { frontmatterToOptions, type SkillMetadata } from "@/lib/skills/skillTypes";
 
 /**
@@ -15,7 +16,8 @@ const BUILTIN_COMMANDS = ["model", "resume", "new"];
  * contain one subdirectory per skill, with a SKILL.md (or skill.md)
  * inside. Returns metadata for everything discoverable; silently skips
  * non-directories, missing files, malformed frontmatter, and names that
- * shadow built-in slash commands.
+ * shadow built-in slash commands. Anything the sandbox refuses to answer
+ * about is retried, then logged; it is not treated as missing.
  *
  * Dedupes by name (case-insensitive); first-wins across directories so
  * callers can list project skills before global skills and have project
@@ -31,18 +33,19 @@ export async function discoverSkills(
   const skills: SkillMetadata[] = [];
   const seen = new Set<string>();
 
-  for (const dir of directories) {
-    try {
-      const stat = await sandbox.stat(dir);
-      if (!stat.isDirectory()) continue;
-    } catch {
-      continue; // directory doesn't exist
-    }
+  const retry = createSandboxRetry();
 
+  for (const dir of directories) {
     let entries;
     try {
-      entries = await sandbox.readdir(dir, { withFileTypes: true });
-    } catch {
+      const stat = await retry.run(() => sandbox.stat(dir));
+      if (!stat.isDirectory()) continue;
+      entries = await retry.run(() => sandbox.readdir(dir, { withFileTypes: true }));
+    } catch (error) {
+      if (!isMissingSandboxFileError(error)) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.error(`[discoverSkills] Could not list skills in ${dir}: ${reason}`);
+      }
       continue;
     }
 
@@ -52,13 +55,9 @@ export async function discoverSkills(
 
     // Files load in parallel; handling them in directory order keeps
     // first-wins dedupe and warnings independent of which read finishes first.
-    for (const loaded of await loadSkillFiles(sandbox, skillDirs)) {
-      if (!loaded) continue;
-      const { skillDir, skillFile, content } = loaded;
-
-      const parsed = parseSkillFrontmatter(content);
-      if (!parsed.success) continue;
-      const frontmatter = parsed.data;
+    for (const header of await loadSkillHeaders(sandbox, skillDirs, retry)) {
+      if (!header) continue;
+      const { skillDir, skillFile, frontmatter } = header;
 
       if (BUILTIN_COMMANDS.includes(frontmatter.name.toLowerCase())) {
         console.warn(
