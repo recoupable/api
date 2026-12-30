@@ -1,6 +1,6 @@
 import * as path from "path";
 import type { Sandbox } from "@/lib/sandbox/interface";
-import { findSkillFile } from "@/lib/skills/findSkillFile";
+import { loadSkillFiles } from "@/lib/skills/loadSkillFiles";
 import { parseSkillFrontmatter } from "@/lib/skills/parseSkillFrontmatter";
 import { frontmatterToOptions, type SkillMetadata } from "@/lib/skills/skillTypes";
 
@@ -46,19 +46,15 @@ export async function discoverSkills(
       continue;
     }
 
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+    const skillDirs = entries
+      .filter(entry => entry.isDirectory())
+      .map(entry => path.join(dir, entry.name));
 
-      const skillDir = path.join(dir, entry.name);
-      const skillFile = await findSkillFile(sandbox, skillDir);
-      if (!skillFile) continue;
-
-      let content: string;
-      try {
-        content = await sandbox.readFile(skillFile, "utf-8");
-      } catch {
-        continue;
-      }
+    // Files load in parallel; handling them in directory order keeps
+    // first-wins dedupe and warnings independent of which read finishes first.
+    for (const loaded of await loadSkillFiles(sandbox, skillDirs)) {
+      if (!loaded) continue;
+      const { skillDir, skillFile, content } = loaded;
 
       const parsed = parseSkillFrontmatter(content);
       if (!parsed.success) continue;
