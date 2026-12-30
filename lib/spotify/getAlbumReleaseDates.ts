@@ -56,10 +56,12 @@ export async function getAlbumReleaseDates({
       for (const album of albums ?? []) {
         if (album.release_date) dates.set(album.id, album.release_date);
       }
-      // Only ids we asked about, and a date outranks "missing", so an odd
-      // response cannot overwrite what is known about another album.
+      // Only ids we asked about, and a date outranks "missing", so neither an
+      // odd response nor an overlapping lookup can erase a known date.
       for (const id of [...(albums ?? []).map(album => album.id), ...(missingIds ?? [])]) {
-        if (asked.has(id)) releaseDateMemory.set(id, dates.get(id) ?? null);
+        if (!asked.has(id)) continue;
+        const date = dates.get(id);
+        if (date || !releaseDateMemory.get(id)) releaseDateMemory.set(id, date ?? null);
       }
     }
   }

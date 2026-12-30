@@ -139,6 +139,29 @@ describe("release date memory, through the measurements handler", () => {
 
     expect(await read(accountB, catalogB)).toEqual(coldB);
   });
+
+  it("keeps a date when an overlapping lookup of the same album finds none", async () => {
+    world.albums = { [catalogA]: ["a"] };
+    const cold = await readCold(accountA, catalogA);
+    releaseDateMemory.clear();
+
+    const answers: ((body: unknown) => void)[] = [];
+    const fixture = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      String(input).includes("/albums")
+        ? Response.json(await new Promise(resolve => answers.push(resolve)))
+        : fixture(input, init),
+    );
+    const first = read(accountA, catalogA);
+    const second = read(accountA, catalogA);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]({ albums: [{ id: "a", release_date: "2001-01-01" }] });
+    await first;
+    answers[1]({ albums: [null] });
+    await second;
+
+    expect(await read(accountA, catalogA)).toEqual(cold);
+  });
 });
 
 /** An album with a date old enough to change the catalog's age. */
