@@ -18,7 +18,7 @@ import type {
 export async function runLifecycleEvaluation(
   sessionId: string,
   reason: SandboxLifecycleReason,
-  runId?: string,
+  runId: string,
 ): Promise<SandboxLifecycleEvaluationResult> {
   "use step";
   return evaluateSandboxLifecycle(sessionId, reason, runId);

@@ -13,15 +13,14 @@ describe("computeLifecycleSleepUntilMs", () => {
     expect(computeLifecycleSleepUntilMs(base)).toBe(NOW + 60_000);
   });
 
-  it.each([1, 5_000, 30_000, 300_000])(
-    "keeps the normal wake time when the due time moved %i ms into the future",
-    ahead => {
-      const input = { ...base, wakeAtMs: NOW + ahead };
-      expect(computeLifecycleSleepUntilMs(input)).toBe(
-        computeLifecycleSleepUntilMs({ ...input, turnWasActive: false }),
-      );
-    },
-  );
+  it.each([
+    [1, 5_000],
+    [5_000, 5_000],
+    [30_000, 30_000],
+    [300_000, 300_000],
+  ])("sleeps as usual when the due time moved %i ms into the future", (ahead, expected) => {
+    expect(computeLifecycleSleepUntilMs({ ...base, wakeAtMs: NOW + ahead })).toBe(NOW + expected);
+  });
 
   it("wakes at the expiry due time when that is less than a minute away", () => {
     expect(computeLifecycleSleepUntilMs({ ...base, expiryDueAtMs: NOW + 20_000 })).toBe(

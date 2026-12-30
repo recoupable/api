@@ -43,6 +43,7 @@ describe("sandboxLifecycleWorkflow", () => {
     await sandboxLifecycleWorkflow("s", "sandbox-created", "run");
 
     expect(runLifecycleEvaluation).toHaveBeenCalledTimes(21);
+    expect(computeLifecycleWakeDecision).toHaveBeenCalledWith("s", "run");
     expect(runLifecycleEvaluation).toHaveBeenCalledWith("s", "sandbox-created", "run");
     expect(Date.now()).toBeLessThanOrEqual(START + TURN_MS + 60_000);
     expect(clearLifecycleRunIdIfOwned).toHaveBeenCalledOnce();

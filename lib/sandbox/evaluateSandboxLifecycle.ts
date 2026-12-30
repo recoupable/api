@@ -5,11 +5,11 @@ import { getLifecycleDueAtMs } from "@/lib/sandbox/getLifecycleDueAtMs";
 import { getPersistentSandboxName } from "@/lib/sandbox/getPersistentSandboxName";
 import { hasActiveStreamForSession } from "@/lib/sandbox/hasActiveStreamForSession";
 import { hasRuntimeSandboxState } from "@/lib/sandbox/hasRuntimeSandboxState";
-import { isLifecycleLeaseLost } from "@/lib/sandbox/isLifecycleLeaseLost";
 import { restoreActiveLifecycleState } from "@/lib/sandbox/restoreActiveLifecycleState";
 import { wasLifecycleTimingExtended } from "@/lib/sandbox/wasLifecycleTimingExtended";
 import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
 import { updateSession } from "@/lib/supabase/sessions/updateSession";
+import { updateSessionWhere } from "@/lib/supabase/sessions/updateSessionWhere";
 import type { SandboxState } from "@/lib/sandbox/factory";
 import type {
   SandboxLifecycleEvaluationResult,
@@ -36,7 +36,7 @@ import type { Json } from "@/types/database.types";
 export async function evaluateSandboxLifecycle(
   sessionId: string,
   reason: SandboxLifecycleReason,
-  runId?: string,
+  runId: string,
 ): Promise<SandboxLifecycleEvaluationResult> {
   const rows = await selectSessions({ id: sessionId });
   if (!rows) return { action: "failed", reason: "session-query-failed" };
@@ -55,10 +55,6 @@ export async function evaluateSandboxLifecycle(
     return { action: "skipped", reason: "unsupported-sandbox-type" };
   }
 
-  if (runId !== undefined && isLifecycleLeaseLost(session, runId)) {
-    return { action: "skipped", reason: "run-replaced" };
-  }
-
   if (Date.now() < getLifecycleDueAtMs(session)) {
     return { action: "skipped", reason: "not-due-yet" };
   }
@@ -67,9 +63,16 @@ export async function evaluateSandboxLifecycle(
     return { action: "skipped", reason: "active-workflow" };
   }
 
-  try {
-    await updateSession(sessionId, { lifecycle_state: "hibernating", lifecycle_error: null });
+  // Only the run that still holds the lease may pause. Outside the `try` so a
+  // failed write retries the step instead of marking the session failed.
+  const claimed = await updateSessionWhere(
+    sessionId,
+    { lifecycle_run_id: runId },
+    { lifecycle_state: "hibernating", lifecycle_error: null },
+  );
+  if (!claimed) return { action: "skipped", reason: "run-replaced" };
 
+  try {
     const sandbox = await connectSandbox(sandboxState as unknown as SandboxState);
 
     if (await hasActiveStreamForSession(sessionId)) {

@@ -4,11 +4,13 @@ import { evaluateSandboxLifecycle } from "@/lib/sandbox/evaluateSandboxLifecycle
 import { hasActiveStreamForSession } from "@/lib/sandbox/hasActiveStreamForSession";
 import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
 import { updateSession } from "@/lib/supabase/sessions/updateSession";
+import { updateSessionWhere } from "@/lib/supabase/sessions/updateSessionWhere";
 
 vi.mock("@/lib/sandbox/factory", () => ({ connectSandbox: vi.fn() }));
 vi.mock("@/lib/sandbox/hasActiveStreamForSession", () => ({ hasActiveStreamForSession: vi.fn() }));
 vi.mock("@/lib/supabase/sessions/selectSessions", () => ({ selectSessions: vi.fn() }));
 vi.mock("@/lib/supabase/sessions/updateSession", () => ({ updateSession: vi.fn() }));
+vi.mock("@/lib/supabase/sessions/updateSessionWhere", () => ({ updateSessionWhere: vi.fn() }));
 
 const stop = vi.fn();
 const overdue = {
@@ -30,6 +32,7 @@ describe("evaluateSandboxLifecycle", () => {
     vi.clearAllMocks();
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(hasActiveStreamForSession).mockResolvedValue(false);
+    vi.mocked(updateSessionWhere).mockResolvedValue(true);
     vi.mocked(connectSandbox).mockResolvedValue({ stop } as never);
     givenSession();
   });
@@ -42,6 +45,7 @@ describe("evaluateSandboxLifecycle", () => {
   it("defers without writing when a turn is already running", async () => {
     vi.mocked(hasActiveStreamForSession).mockResolvedValue(true);
     expect(await evaluate()).toEqual({ action: "skipped", reason: "active-workflow" });
+    expect(updateSessionWhere).not.toHaveBeenCalled();
     expect(updateSession).not.toHaveBeenCalled();
   });
 
@@ -55,25 +59,22 @@ describe("evaluateSandboxLifecycle", () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["a newer run holds the lease", { lifecycle_run_id: "newer" }],
-    [
-      "a newer run already paused the sandbox",
-      { lifecycle_run_id: null, lifecycle_state: "hibernated" },
-    ],
-    [
-      "the session was archived and restored",
-      { lifecycle_run_id: null, lifecycle_state: null, hibernate_after: null },
-    ],
-  ])("leaves the sandbox alone when %s", async (_name, patch) => {
-    givenSession(patch);
+  it("leaves the sandbox alone when this run no longer holds the lease", async () => {
+    vi.mocked(updateSessionWhere).mockResolvedValue(false);
     expect(await evaluate()).toEqual({ action: "skipped", reason: "run-replaced" });
+    expect(updateSessionWhere).toHaveBeenCalledExactlyOnceWith(
+      "s",
+      { lifecycle_run_id: "mine" },
+      { lifecycle_state: "hibernating", lifecycle_error: null },
+    );
     expect(connectSandbox).not.toHaveBeenCalled();
     expect(updateSession).not.toHaveBeenCalled();
   });
 
-  it("still pauses an active session whose lease was cleared without a replacement", async () => {
-    givenSession({ lifecycle_run_id: null });
-    expect(await evaluate()).toEqual({ action: "hibernated" });
+  it("fails the step without touching anything when the claim cannot be written", async () => {
+    vi.mocked(updateSessionWhere).mockRejectedValue(new Error("down"));
+    await expect(evaluate()).rejects.toThrow("down");
+    expect(connectSandbox).not.toHaveBeenCalled();
+    expect(updateSession).not.toHaveBeenCalled();
   });
 });
