@@ -45,6 +45,7 @@ export async function getAlbumReleaseDates({
 
   // getAlbums walks its own batches sequentially, so the chunking has to happen
   // here for the requests to overlap.
+  const asked = new Set(unknown);
   let complete = true;
   for (let i = 0; i < batches.length && (complete || !stopOnFailure); i += concurrency) {
     const wave = await Promise.all(
@@ -54,9 +55,12 @@ export async function getAlbumReleaseDates({
       if (!albums) complete = false;
       for (const album of albums ?? []) {
         if (album.release_date) dates.set(album.id, album.release_date);
-        releaseDateMemory.set(album.id, album.release_date || null);
       }
-      for (const id of missingIds ?? []) releaseDateMemory.set(id, null);
+      // Only ids we asked about, and a date outranks "missing", so an odd
+      // response cannot overwrite what is known about another album.
+      for (const id of [...(albums ?? []).map(album => album.id), ...(missingIds ?? [])]) {
+        if (asked.has(id)) releaseDateMemory.set(id, dates.get(id) ?? null);
+      }
     }
   }
   return { dates, complete };
