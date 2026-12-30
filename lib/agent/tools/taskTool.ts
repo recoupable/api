@@ -1,10 +1,22 @@
 import { streamText, stepCountIs, tool, type LanguageModelUsage, type ModelMessage } from "ai";
+import { getStepMetadata } from "workflow";
 import { z } from "zod";
+import { wrapToolAsyncIterable } from "@/lib/agent/contextManagement/wrapToolAsyncIterable";
+import {
+  ToolAbortedError,
+  wrapToolsWithAbort,
+} from "@/lib/agent/contextManagement/wrapToolsWithAbort";
 import { buildSubagentTools } from "@/lib/agent/tools/buildSubagentTools";
+import { getLastAssistantText } from "@/lib/agent/tools/getLastAssistantText";
 import { getSubagentModel } from "@/lib/agent/tools/getSubagentModel";
+import { HELPER_LIMITS } from "@/lib/agent/tools/helperLimits";
+import { limitHelperTools } from "@/lib/agent/tools/limitHelperTools";
+import { refuseHelper } from "@/lib/agent/tools/refuseHelper";
+import { taskToModelOutput } from "@/lib/agent/tools/taskToModelOutput";
 import { sumLanguageModelUsage } from "@/lib/agent/messageMetadata/sumLanguageModelUsage";
 
-const SUBAGENT_STEP_LIMIT = 30;
+const SUBAGENT_STEP_LIMIT = HELPER_LIMITS.steps;
+const HELPER_MINUTES = HELPER_LIMITS.helperMs / 60_000;
 
 const taskInputSchema = z.object({
   task: z.string().describe("Short description of the task (displayed to user)"),
@@ -50,7 +62,7 @@ export type TaskToolOutput = z.infer<typeof taskOutputSchema>;
 const SUBAGENT_SYSTEM_PROMPT = `You are a focused subagent invoked by a parent agent. Run autonomously — do not ask the user clarifying questions. Complete the delegated task using the tools you have, then return a concise summary of what you did.
 
 Constraints:
-- Up to ${SUBAGENT_STEP_LIMIT} tool steps total
+- Up to ${SUBAGENT_STEP_LIMIT} tool steps total, ${HELPER_LIMITS.toolCallsPerStep} tool calls per step and ${HELPER_MINUTES} minutes
 - No follow-up questions to the user
 - Stay within the scope described in the task; do not pursue tangents
 - End with a brief plain-text summary (no markdown headings, no bulleted action list — just what you accomplished)`;
@@ -83,7 +95,8 @@ WHEN NOT TO USE (do it yourself):
 
 BEHAVIOR:
 - The subagent works AUTONOMOUSLY without asking follow-up questions
-- It runs up to ${SUBAGENT_STEP_LIMIT} tool steps and then returns
+- It runs up to ${SUBAGENT_STEP_LIMIT} tool steps or ${HELPER_MINUTES} minutes and then returns
+- At most ${HELPER_LIMITS.atOnce} subagents run at once and ${HELPER_LIMITS.perTurn} per user message
 - It returns ONLY a concise summary — internal steps are isolated from the parent
 
 HOW TO USE:
@@ -96,80 +109,138 @@ IMPORTANT:
 - The parent agent does not see the subagent's internal tool calls, only its final summary`,
   inputSchema: taskInputSchema,
   outputSchema: taskOutputSchema,
-  execute: async function* ({ task, instructions }, { experimental_context, abortSignal }) {
+  execute: async function* (
+    { task, instructions },
+    { experimental_context, abortSignal, messages },
+  ): AsyncGenerator<TaskToolOutput> {
+    const startedAt = Date.now();
+    const { attempt, stepStartedAt } = getStepMetadata();
+    const remainingMs = +stepStartedAt + HELPER_LIMITS.stepMs - startedAt;
+    const refusal = refuseHelper({ messages, instructions, attempt, remainingMs });
+    if (refusal) {
+      yield { final: [{ role: "assistant", content: refusal }], toolCallCount: 0, startedAt };
+      return;
+    }
+
     const subagentModel = getSubagentModel(experimental_context, "task");
     const subagentModelId =
       typeof subagentModel === "string"
         ? subagentModel
         : (subagentModel as { modelId?: string }).modelId;
 
-    // `prompt` (not `messages: []`) is required — the AI SDK records zero
-    // steps and throws NoOutputGeneratedError if the model has only a
-    // system prompt with no user turn. Mirrors open-agents' task tool.
-    const result = streamText({
-      model: subagentModel,
-      system: `${SUBAGENT_SYSTEM_PROMPT}\n\n## Your Task\n${task}\n\n## Instructions\n${instructions}`,
-      prompt: "Complete this task and provide a summary of what you accomplished.",
-      tools: buildSubagentTools(),
-      stopWhen: stepCountIs(SUBAGENT_STEP_LIMIT),
-      experimental_context,
-      abortSignal,
-    });
+    let timedOut = false;
+    const deadline = new AbortController();
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        deadline.abort();
+      },
+      Math.min(HELPER_LIMITS.helperMs, remainingMs),
+    );
+    const signal = AbortSignal.any([deadline.signal, ...(abortSignal ? [abortSignal] : [])]);
 
-    const startedAt = Date.now();
     let toolCallCount = 0;
     let pending: TaskPendingToolCall | undefined;
     let usage: LanguageModelUsage | undefined;
+    let steps = 0;
+    let finishReason: string | undefined;
+    let failed = false;
+    // Transcript up to the last finished step, for a helper that is cut short.
+    let final: ModelMessage[] = [];
 
-    // Emit an initial chunk so the UI can render elapsed time from a
-    // stable timestamp and show "Subagent · 0 tools · 0 tokens" before
-    // the first step finishes.
-    yield { toolCallCount, startedAt, modelId: subagentModelId };
+    try {
+      // `prompt` (not `messages: []`) is required — the AI SDK records zero
+      // steps and throws NoOutputGeneratedError if the model has only a
+      // system prompt with no user turn. Mirrors open-agents' task tool.
+      const result = streamText({
+        model: subagentModel,
+        system: `${SUBAGENT_SYSTEM_PROMPT}\n\n## Your Task\n${task}\n\n## Instructions\n${instructions}`,
+        prompt: "Complete this task and provide a summary of what you accomplished.",
+        tools: wrapToolsWithAbort(limitHelperTools(buildSubagentTools()), signal),
+        maxOutputTokens: HELPER_LIMITS.outputTokensPerCall,
+        stopWhen: [
+          stepCountIs(SUBAGENT_STEP_LIMIT),
+          ({ steps }) =>
+            steps.reduce((sum, step) => sum + (step.usage.totalTokens ?? 0), 0) >=
+            HELPER_LIMITS.tokens,
+        ],
+        experimental_context,
+        abortSignal: signal,
+        onStepFinish: ({ response }) => {
+          final = response.messages;
+        },
+      });
 
-    for await (const part of result.fullStream) {
-      if (part.type === "tool-call") {
-        toolCallCount += 1;
-        pending = { name: part.toolName, input: part.input };
-        yield { pending, toolCallCount, usage, startedAt, modelId: subagentModelId };
+      // Emit an initial chunk so the UI can render elapsed time from a
+      // stable timestamp and show "Subagent · 0 tools · 0 tokens" before
+      // the first step finishes.
+      yield { toolCallCount, startedAt, modelId: subagentModelId };
+
+      // Raced against the signal so a model that ignores it cannot hold the step.
+      const parts = wrapToolAsyncIterable(
+        result.fullStream,
+        signal,
+        () => new ToolAbortedError("task"),
+      );
+      for await (const part of parts) {
+        if (part.type === "error") failed = true;
+
+        if (part.type === "tool-call") {
+          toolCallCount += 1;
+          pending = { name: part.toolName, input: part.input };
+          yield { pending, toolCallCount, usage, startedAt, modelId: subagentModelId };
+        }
+
+        if (part.type === "finish-step") {
+          steps += 1;
+          finishReason = part.finishReason;
+          usage = sumLanguageModelUsage(usage, part.usage);
+          // Keep the last observed `pending` so task UIs don't flicker
+          // back to an initializing state between subagent steps.
+          yield { pending, toolCallCount, usage, startedAt, modelId: subagentModelId };
+        }
       }
 
-      if (part.type === "finish-step") {
-        usage = sumLanguageModelUsage(usage, part.usage);
-        // Keep the last observed `pending` so task UIs don't flicker
-        // back to an initializing state between subagent steps.
-        yield { pending, toolCallCount, usage, startedAt, modelId: subagentModelId };
+      if (!failed && !signal.aborted) {
+        final = (await result.response).messages;
+        usage ??= await result.totalUsage;
       }
+    } catch (error) {
+      if (abortSignal?.aborted) throw error;
+      // Fail as a normal result: a thrown error would lose the transcript.
+      if (!timedOut) {
+        failed = true;
+        console.error("[taskTool] subagent failed:", error);
+      }
+    } finally {
+      clearTimeout(timer);
+      deadline.abort();
     }
+    // The user's Stop, not a limit: the caller reports it as cancelled.
+    if (abortSignal?.aborted) throw new ToolAbortedError("task");
 
-    const response = await result.response;
-    const finalUsage = usage ?? (await result.totalUsage);
-    yield {
-      final: response.messages,
-      toolCallCount,
-      usage: finalUsage,
-      startedAt,
-      modelId: subagentModelId,
-    };
+    const stopReason = timedOut
+      ? "it ran out of time"
+      : failed
+        ? "its model request failed"
+        : finishReason === "length"
+          ? `it reached the ${HELPER_LIMITS.outputTokensPerCall} token limit for one reply`
+          : finishReason === "tool-calls"
+            ? steps >= SUBAGENT_STEP_LIMIT
+              ? `it reached its limit of ${SUBAGENT_STEP_LIMIT} steps`
+              : "it reached its token limit"
+            : undefined;
+    const lastText = getLastAssistantText(final);
+    if (stopReason || !lastText) {
+      const why = stopReason ? `stopped early because ${stopReason}` : "ended without a summary";
+      const text = [
+        `The subagent ${why}, after asking for ${toolCallCount} tool calls. Anything it already changed is still changed, so check before repeating work.`,
+        ...(lastText ? [`Its last message was: ${lastText}`] : []),
+      ].join("\n\n");
+      final = [...final, { role: "assistant", content: [{ type: "text", text }] }];
+    }
+    yield { final, toolCallCount, usage, startedAt, modelId: subagentModelId };
   },
-  /**
-   * Extract the last assistant text from the subagent's transcript
-   * for inclusion in the parent agent's context. Mirrors open-agents'
-   * `toModelOutput` (`packages/agent/tools/task.ts`). Operates on the
-   * FINAL yielded chunk's `output.final`.
-   */
-  toModelOutput: ({ output }) => {
-    const messages = output?.final;
-    if (!messages) return { type: "text", value: "Task completed." };
-
-    const lastAssistant = messages.findLast(m => m.role === "assistant");
-    const content = lastAssistant?.content;
-    if (!content) return { type: "text", value: "Task completed." };
-
-    if (typeof content === "string") return { type: "text", value: content };
-
-    const lastTextPart = content.findLast(p => p.type === "text");
-    if (!lastTextPart) return { type: "text", value: "Task completed." };
-
-    return { type: "text", value: lastTextPart.text };
-  },
+  /** Only the helper's last words reach the parent; see {@link taskToModelOutput}. */
+  toModelOutput: taskToModelOutput,
 });
