@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { start } from "workflow/api";
+import { sandboxLifecycleWorkflow } from "@/app/workflows/sandboxLifecycleWorkflow";
 import { runKick } from "@/lib/sandbox/runKick";
 import { selectChats } from "@/lib/supabase/chats/selectChats";
 import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
@@ -54,12 +55,17 @@ describe("runKick", () => {
   it("replaces an overdue run once no turn is running", async () => {
     givenLease("dead", 10 * 60_000);
     await kick();
-    expect(start).toHaveBeenCalledOnce();
     expect(updateSessionWhere).toHaveBeenCalledExactlyOnceWith(
       "s",
       { lifecycle_run_id: "dead", lifecycle_state: "active" },
       { lifecycle_run_id: expect.stringMatching(/^lifecycle:/) },
     );
+    const [[, , { lifecycle_run_id: runId }]] = vi.mocked(updateSessionWhere).mock.calls;
+    expect(start).toHaveBeenCalledExactlyOnceWith(sandboxLifecycleWorkflow, [
+      "s",
+      "status-check-overdue",
+      runId,
+    ]);
   });
 
   it("starts nothing when the lease changed since it was read", async () => {

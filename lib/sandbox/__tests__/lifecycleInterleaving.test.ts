@@ -32,6 +32,7 @@ vi.mock("@/lib/sandbox/factory", () => ({
     world.log.push("connected");
     return {
       stop: async () => {
+        world.log.push("stopping");
         await beforeCall();
         world.log.push("stopped");
       },
@@ -131,10 +132,11 @@ describe("lifecycle runs interleaved at every database and sandbox call", () => 
       if (at === 1 || at === 2) exactlyOneActs(log);
     }));
 
+  // A turn that starts once the stop request is on its way cannot be seen in time.
   it("does not pause when a turn starts at any point before the stop request itself", () =>
     atEveryCall(evaluate, startTurn, log => {
-      const turnStartedLast = log.indexOf("interrupt") > log.indexOf("connected");
-      if (!log.includes("connected") || !turnStartedLast) expect(log).not.toContain("stopped");
+      const stopAt = log.indexOf("stopping");
+      if (stopAt >= 0) expect(log.indexOf("interrupt")).toBeGreaterThan(stopAt);
     }));
 
   it("does not touch the sandbox when the session is archived before the claim", () =>
