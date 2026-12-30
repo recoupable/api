@@ -90,10 +90,13 @@ export async function runValuationHandler(request: NextRequest): Promise<NextRes
       },
     });
     if ("error" in job) return errorResponse(job.error, job.status);
-    const snapshotId = (job.data as { id: string }).id;
+    const { id: snapshotId, state } = job.data as { id: string; state?: string };
 
-    // 3. Wait (bounded) for the capture to land.
-    const measured = await waitForSnapshotMeasurements(snapshotId);
+    // 3. Wait (bounded) for the capture to land. A reused capture that already
+    //    finished has nothing left to wait for; one still in progress does.
+    const measured = await waitForSnapshotMeasurements(snapshotId, {
+      captureDone: state === "done",
+    });
     if (!measured) {
       return errorResponse("The measurement didn't complete in time; retry shortly", 504);
     }

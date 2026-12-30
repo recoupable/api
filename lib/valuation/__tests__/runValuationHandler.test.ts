@@ -448,6 +448,25 @@ describe("runValuationHandler", () => {
     expect(body.songs_measured).toBe(1);
   });
 
+  // Only a finished capture may skip the initial wait: a queued or running one can
+  // hold some of its songs already, and valuing those early would understate it.
+  it.each([
+    ["done", true],
+    ["running", false],
+    ["queued", false],
+    [undefined, false],
+  ])("treats a reused capture in state %s as finished: %s", async (state, captureDone) => {
+    happyPath();
+    vi.mocked(getArtist).mockResolvedValue({ artist: null, error: null } as never);
+    vi.mocked(createMeasurementJob).mockResolvedValue({
+      data: { id: snapshotId, state, reused: true },
+    });
+
+    await runValuationHandler(makeRequest());
+
+    expect(waitForSnapshotMeasurements).toHaveBeenCalledWith(snapshotId, { captureDone });
+  });
+
   it("returns the validator response without measuring when validation fails", async () => {
     const err = NextResponse.json({ status: "error" }, { status: 400 });
     vi.mocked(validateRunValuationRequest).mockResolvedValue(err);
