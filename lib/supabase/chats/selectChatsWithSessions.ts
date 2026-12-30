@@ -31,7 +31,7 @@ const MAX_ROWS = 1000;
  * Postgres look up the session of every chat on the platform before it can
  * filter by account. The row cap can silently cut that read, so it is used
  * only when it proves complete: every counted session came back, and each
- * session's chats end with its last chat. Otherwise the `chats` query runs,
+ * session's chats end with its last chat. Otherwise, or if it fails, `chats` is read,
  * where the database picks the newest chats before any cut. Rows read from
  * `sessions` carry one message id, not every id.
  */
@@ -59,15 +59,17 @@ export async function selectChatsWithSessions(params: SelectChatsWithSessionsPar
       .limit(1, { referencedTable: "last_chat" });
 
     if (error) {
-      console.error("[selectChatsWithSessions] error:", error);
-      return null;
+      console.error("[selectChatsWithSessions] sessions read failed, using chats:", error);
     }
 
     const sessions = data ?? [];
-    // "estimated" is exact up to the row cap and always larger than it beyond, so
-    // it never matches a cut read, and it stops counting there for huge accounts.
+    // "estimated" is exact up to the server's row cap and always larger than it
+    // beyond, so it never matches a read the cap cut, and it stops counting there
+    // for huge accounts. With no cap it is a guess, so a full page is never trusted.
     const isComplete =
+      !error &&
       sessions.length === count &&
+      sessions.length < MAX_ROWS &&
       sessions.every(({ all_chats, last_chat }) => all_chats.at(-1)?.id === last_chat[0]?.id);
     const rows = sessions.flatMap(({ all_chats, last_chat: _lastChat, ...session }) =>
       all_chats.filter(chat => chat.messages.length > 0).map(chat => ({ ...chat, session })),

@@ -175,10 +175,36 @@ describe("selectChatsWithSessions with accountIds", () => {
     expect(argsOf(queries[0], "limit")).toContainEqual([1, { referencedTable: "last_chat" }]);
   });
 
-  it("returns null on supabase error, without a second query", async () => {
-    responses.push({ data: null, error: { message: "boom" } });
+  it("does not trust a count that matches a read cut by its own limit", async () => {
+    // With no server row cap the count is a planner estimate, so it can match by chance.
+    // Empty chats keep the row total under the limit.
+    const data = Array.from({ length: 1000 }, (_, i) => {
+      const full = session(`s${i}`, [{ id: `c${i}`, updated_at: at }]);
+      return i < 500
+        ? full
+        : { ...full, all_chats: full.all_chats.map(chat => ({ ...chat, messages: [] })) };
+    });
+    const newest = [{ id: "newest" }];
+    responses.push({ data, count: 1000 }, { data: newest });
+
+    expect(await selectChatsWithSessions({ accountIds: ["acc-1"] })).toEqual(newest);
+    expect(tables()).toEqual(["sessions", "chats"]);
+  });
+
+  it("runs the chats query when the sessions read fails", async () => {
+    const rows = [{ id: "c1" }];
+    responses.push({ data: null, error: { message: "boom" } }, { data: rows });
+
+    expect(await selectChatsWithSessions({ accountIds: ["acc-1"] })).toEqual(rows);
+    expect(tables()).toEqual(["sessions", "chats"]);
+  });
+
+  it("returns null when both reads fail", async () => {
+    responses.push(
+      { data: null, error: { message: "boom" } },
+      { data: null, error: { message: "boom" } },
+    );
 
     expect(await selectChatsWithSessions({ accountIds: ["acc-1"] })).toBeNull();
-    expect(tables()).toEqual(["sessions"]);
   });
 });
