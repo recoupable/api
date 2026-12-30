@@ -1,9 +1,5 @@
 import { selectPlaycountSnapshots } from "@/lib/supabase/playcount_snapshots/selectPlaycountSnapshots";
-import generateAccessToken from "@/lib/spotify/generateAccessToken";
-import getAlbums from "@/lib/spotify/getAlbums";
-
-/** Spotify's GET /v1/albums caps ids at 20 per request. */
-const SPOTIFY_ALBUM_BATCH = 20;
+import { getAlbumReleaseDates } from "@/lib/spotify/getAlbumReleaseDates";
 
 /** Requests in flight at once — fast enough for a list page, polite to the rate limit. */
 const SPOTIFY_CONCURRENCY = 8;
@@ -21,7 +17,8 @@ const CATALOG_ID_BATCH = 50;
  * catalogs, Spotify is asked 20 ids per request with 8 requests in flight, and
  * each catalog then takes the earliest date among its own albums. Measured on a
  * 41-catalog account: 730 deduped album ids, ~3.1s warm — against 11.8s when the
- * batches were walked sequentially (chat#1943).
+ * batches were walked sequentially (chat#1943). Those are uncached times: dates
+ * are remembered per server instance, so later reads there only ask for new albums.
  *
  * Best-effort throughout, like the single-catalog path: a catalog with no
  * snapshot or no album ids is simply absent from the result, and a failed
@@ -53,28 +50,10 @@ export async function getEarliestReleaseDates(catalogIds: string[]): Promise<Map
     if (snapshot.album_ids?.length) albumIdsByCatalog.set(snapshot.catalog, snapshot.album_ids);
   }
 
-  const albumIds = [...new Set([...albumIdsByCatalog.values()].flat())];
-  if (!albumIds.length) return earliest;
-
-  const { access_token } = await generateAccessToken();
-  if (!access_token) return earliest;
-
-  // getAlbums batches internally but walks its batches sequentially, so the
-  // chunking has to happen here for the requests to overlap.
-  const releaseDateById = new Map<string, string>();
-  const albumChunks = chunk(albumIds, SPOTIFY_ALBUM_BATCH);
-  for (let i = 0; i < albumChunks.length; i += SPOTIFY_CONCURRENCY) {
-    const wave = await Promise.all(
-      albumChunks
-        .slice(i, i + SPOTIFY_CONCURRENCY)
-        .map(ids => getAlbums({ ids, accessToken: access_token })),
-    );
-    for (const { albums } of wave) {
-      for (const album of albums ?? []) {
-        if (album.release_date) releaseDateById.set(album.id, album.release_date);
-      }
-    }
-  }
+  const { dates: releaseDateById } = await getAlbumReleaseDates({
+    albumIds: [...albumIdsByCatalog.values()].flat(),
+    concurrency: SPOTIFY_CONCURRENCY,
+  });
   if (!releaseDateById.size) return earliest;
 
   for (const [catalogId, ids] of albumIdsByCatalog) {
