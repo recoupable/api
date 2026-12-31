@@ -168,7 +168,7 @@ describe("discoverSkills", () => {
     const read = sb.readFile.getMockImplementation()!;
     sb.readFile.mockImplementation(async (path: string) => {
       peak = Math.max(peak, ++active);
-      // Later skills answer first, so completion order is not directory order.
+      // Later skills are faster, so they would finish first if reads overlapped.
       const index = Number(path.match(/skill-(\d+)/)![1]);
       await new Promise(resolve => setTimeout(resolve, (20 - index) % 5));
       active--;
@@ -179,7 +179,7 @@ describe("discoverSkills", () => {
     expect(peak).toBe(1);
   });
 
-  it("keeps the first duplicate and the warning order when later skills answer first", async () => {
+  it("keeps the first duplicate and the warning order when later skills are faster", async () => {
     const sb = makeSandbox();
     const folders = ["a-model", "b-first", "c-second", "d-new"];
     sb.readdir.mockResolvedValue(folders.map(name => makeDirent(name, true)));
