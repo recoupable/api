@@ -5,6 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { OpenAIMessageParamsSchema } from "@openai/mcp-extensions/app";
 import { z } from "zod";
 import { createHostBridge } from "../createHostBridge";
+import { landscapeInsets } from "../dev/mobileLayout.mjs";
 import { startExperience } from "../startExperience";
 
 afterEach(() => {
@@ -85,30 +86,27 @@ async function host({
   };
 }
 
+function expectHostInsets(h: Awaited<ReturnType<typeof host>>, insets: typeof landscapeInsets) {
+  for (const [side, px] of Object.entries(insets)) {
+    expect(h.root.style.setProperty).toHaveBeenCalledWith(`--host-${side}`, `${px}px`);
+  }
+}
+
 it("applies mobile insets on connect and follows the host back to inline mode", async () => {
-  const h = await host({
-    context: {
-      platform: "mobile",
-      displayMode: "fullscreen",
-      safeAreaInsets: { top: 132, bottom: 94, left: 64, right: 56 },
-    },
-  });
+  const context = {
+    platform: "mobile",
+    displayMode: "fullscreen",
+    safeAreaInsets: landscapeInsets,
+  } as const;
+  const h = await host({ context });
   try {
     expect(h.root.dataset).toMatchObject({ platform: "mobile", displayMode: "fullscreen" });
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-top", "132px");
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-bottom", "94px");
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-left", "64px");
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-right", "56px");
-    h.bridge.setHostContext({
-      platform: "mobile",
-      displayMode: "inline",
-      safeAreaInsets: { top: 0, bottom: 0, left: 0, right: 0 },
-    });
+    expectHostInsets(h, landscapeInsets);
+    const safeAreaInsets = { top: 0, bottom: 0, left: 0, right: 0 };
+    h.root.style.setProperty.mockClear();
+    h.bridge.setHostContext({ platform: "mobile", displayMode: "inline", safeAreaInsets });
     await vi.waitFor(() => expect(h.root.dataset).toMatchObject({ displayMode: "inline" }));
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-top", "0px");
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-bottom", "0px");
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-left", "0px");
-    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-right", "0px");
+    expectHostInsets(h, safeAreaInsets);
   } finally {
     await h.close();
   }

@@ -1,6 +1,13 @@
 import features from "./features";
 import { escapeHtml } from "./escapeHtml";
 
+const HOVER_OPEN_MS = 90;
+const HOVER_CLOSE_MS = 140;
+const EXPAND_MS = 220;
+const DETAILS_FADE_MS = 160;
+const DETAILS_DELAY_MS = 40;
+const WHEEL_MOMENTUM_MS = 220;
+
 /** Floating preview escapes the scrolling row's clipping and edge mask. */
 export function createExperienceHover(container: HTMLElement, openFeature: (id: string) => void) {
   const panel = document.createElement("div");
@@ -25,7 +32,7 @@ export function createExperienceHover(container: HTMLElement, openFeature: (id: 
   };
   const scheduleHide = () => {
     cancelTimer();
-    timer = setTimeout(hide, 140);
+    timer = setTimeout(hide, HOVER_CLOSE_MS);
   };
   const show = (card: HTMLElement) => {
     if (
@@ -68,14 +75,19 @@ export function createExperienceHover(container: HTMLElement, openFeature: (id: 
           },
           { transform: "none", clipPath: "inset(0 0 0 0 round 16px)" },
         ],
-        { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        { duration: EXPAND_MS, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
       );
       panel.querySelector<HTMLElement>(".hover-information")!.animate(
         [
           { opacity: 0, transform: "translateY(10px)" },
           { opacity: 1, transform: "none" },
         ],
-        { duration: 160, delay: 40, fill: "backwards", easing: "ease-out" },
+        {
+          duration: DETAILS_FADE_MS,
+          delay: DETAILS_DELAY_MS,
+          fill: "backwards",
+          easing: "ease-out",
+        },
       );
     }
     panel.onclick = () => {
@@ -88,7 +100,7 @@ export function createExperienceHover(container: HTMLElement, openFeature: (id: 
     const card = (event.target as HTMLElement).closest<HTMLElement>(".card");
     if (!card || card === current || card.contains(event.relatedTarget as Node | null)) return;
     cancelTimer();
-    timer = setTimeout(() => show(card), 90);
+    timer = setTimeout(() => show(card), HOVER_OPEN_MS);
   });
   container.addEventListener("pointerout", event => {
     const card = (event.target as HTMLElement).closest(".card");
@@ -96,7 +108,7 @@ export function createExperienceHover(container: HTMLElement, openFeature: (id: 
   });
   container.addEventListener("focusin", event => {
     const card = (event.target as HTMLElement).closest<HTMLElement>(".card");
-    if (card?.matches(":focus-visible")) show(card);
+    if (card?.matches(":focus-visible") && !card.closest(".touch-scroll")) show(card);
   });
   container.addEventListener("focusout", event => {
     if (!panel.contains(event.relatedTarget as Node | null)) scheduleHide();
@@ -122,7 +134,7 @@ export function createExperienceHover(container: HTMLElement, openFeature: (id: 
       row.scrollLeft += horizontal * unit;
       hide();
       wheelRow = row;
-      wheelUntil = Date.now() + 220;
+      wheelUntil = Date.now() + WHEEL_MOMENTUM_MS;
     },
     { passive: false },
   );

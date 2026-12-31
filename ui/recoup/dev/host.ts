@@ -1,6 +1,8 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { OpenAIMessageParamsSchema } from "@openai/mcp-extensions/app";
 import { z } from "zod";
+import { landscapeInsets, portraitInsets } from "./mobileLayout.mjs";
+
 // Local protocol harness only: messages are displayed, never sent to an AI or service.
 const query = new URLSearchParams(location.search);
 const sidebar = query.get("surface") !== "thread";
@@ -27,12 +29,7 @@ const bridge = new AppBridge(
       ...(query.has("mobile")
         ? {
             platform: "mobile" as const,
-            safeAreaInsets: {
-              top: 132,
-              bottom: 94,
-              left: landscape ? 64 : 0,
-              right: landscape ? 56 : 0,
-            },
+            safeAreaInsets: landscape ? landscapeInsets : portraitInsets,
           }
         : {}),
       toolInfo: {

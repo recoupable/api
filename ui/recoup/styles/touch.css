@@ -6,57 +6,49 @@
 .experience-row.touch-scroll .card {
   scroll-snap-align: start;
   scroll-snap-stop: always;
+  --card-padding: clamp(16px, 5vw, 20px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-items: end;
+  align-self: stretch;
+  gap: 12px;
+  aspect-ratio: auto;
 }
-@media (hover: none), (pointer: coarse) {
-  .experience-row .card {
-    --card-padding: clamp(16px, 5vw, 20px);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 1fr auto;
-    align-items: end;
-    align-self: stretch;
-    gap: 12px;
-    aspect-ratio: auto;
-  }
-  /* Span both text rows so the artwork sets the minimum height and longer copy can grow. */
-  .experience-row .card .media {
-    position: relative;
-    grid-area: 1 / 1 / 3 / 2;
-    align-self: stretch;
-    aspect-ratio: var(--card-ratio);
-  }
-  .experience-row .card::after {
-    background: linear-gradient(transparent, rgba(0, 0, 0, 0.65) 55%, var(--experience-overlay));
-  }
-  /* Keep a record-groove fallback behind the video, with one readable title. */
-  .experience-row .card .art {
-    background:
-      repeating-radial-gradient(
-        circle at 72% 12%,
-        transparent 0 5px,
-        rgb(255 255 255 / 7%) 6px 7px
-      ),
-      var(--art);
-  }
-  .experience-row .card .art > * {
-    display: none;
-  }
-  .experience-row .card-title {
-    grid-area: 1 / 1;
-    margin: var(--card-padding) var(--card-padding) 0;
-    font-size: clamp(20px, 6vw, 24px);
-  }
-  .experience-row .card-description {
-    grid-area: 2 / 1;
-    margin: 0 var(--card-padding) var(--card-padding);
-  }
-  .experience-row .card-title,
-  .experience-row .card-description {
-    position: relative;
-    inset: auto;
-    opacity: 1;
-    transform: none;
-  }
+/* Span both text rows so the artwork sets the minimum height and longer copy can grow. */
+.experience-row.touch-scroll .card .media {
+  position: relative;
+  grid-area: 1 / 1 / 3 / 2;
+  align-self: stretch;
+  aspect-ratio: var(--card-ratio);
+}
+.experience-row.touch-scroll .card::after {
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.65) 55%, var(--experience-overlay));
+}
+/* Keep a record-groove fallback behind the video, with one readable title. */
+.experience-row.touch-scroll .card .art {
+  background:
+    repeating-radial-gradient(circle at 72% 12%, transparent 0 5px, rgb(255 255 255 / 7%) 6px 7px),
+    var(--art);
+}
+.experience-row.touch-scroll .card .art > * {
+  display: none;
+}
+.experience-row.touch-scroll .card-title {
+  grid-area: 1 / 1;
+  margin: var(--card-padding) var(--card-padding) 0;
+  font-size: clamp(20px, 6vw, 24px);
+}
+.experience-row.touch-scroll .card-description {
+  grid-area: 2 / 1;
+  margin: 0 var(--card-padding) var(--card-padding);
+}
+.experience-row.touch-scroll .card-title,
+.experience-row.touch-scroll .card-description {
+  position: relative;
+  inset: auto;
+  opacity: 1;
+  transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .experience-row .card,

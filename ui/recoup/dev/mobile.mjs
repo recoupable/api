@@ -2,52 +2,80 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, webkit } from "playwright";
 import { checkCardSwipes } from "./checkCardSwipes.mjs";
+import { checkMobileLayout } from "./checkMobileLayout.mjs";
+import { checkMouseDrag } from "./checkMouseDrag.mjs";
+import { checkRotation } from "./checkRotation.mjs";
+import {
+  compact,
+  fallbackHeaderHeight,
+  landscape,
+  landscapeInsets,
+  laptop,
+  portraitInsets,
+} from "./mobileLayout.mjs";
 import { openMobileHost } from "./openMobileHost.mjs";
 import { waitForCard } from "./waitForCard.mjs";
 
-async function checkLayout(app, clearance) {
-  const heading = await app.locator("h1").boundingBox();
-  assert.ok(heading.y >= clearance, `Headline starts under the header at ${heading.y}px`);
-  const clipped = await app.locator(".card").evaluateAll(cards =>
-    cards
-      .filter(card => {
-        const rect = card.getBoundingClientRect();
-        const title = card.querySelector(".card-title").getBoundingClientRect();
-        const description = card.querySelector(".card-description").getBoundingClientRect();
-        return (
-          title.top < rect.top ||
-          title.bottom >= description.top ||
-          description.bottom > rect.bottom ||
-          card.scrollWidth > card.clientWidth + 1 ||
-          card.scrollHeight > card.clientHeight + 1
-        );
-      })
-      .map(card => card.dataset.id),
-  );
-  assert.deepEqual(clipped, []);
-  const fallback = app.locator('[data-id="film"] .art');
-  assert.ok(await fallback.isVisible(), "Keep fallback art when video requests fail");
-  assert.equal(await fallback.locator("strong").isVisible(), false, "Avoid a second title");
+async function checkLandscape(app) {
+  const bounds = await app.locator(".experience-section").first().boundingBox();
+  assert.ok(bounds.x >= landscapeInsets.left);
+  assert.ok(bounds.x + bounds.width <= landscape.width - landscapeInsets.right);
 }
 
-async function checkRotation(app) {
+async function checkFocus(app) {
   await app.locator(".experience-row").first().press("ArrowRight");
   await waitForCard(app, "pack");
-  const leadingCards = () =>
-    app.locator(".experience-section").evaluateAll(sections =>
-      sections.map(section => {
-        const left = section.querySelector("h3").getBoundingClientRect().left;
-        const aligned = card => Math.abs(card.getBoundingClientRect().left - left) < 2;
-        return [...section.querySelectorAll(".card")].find(aligned)?.dataset.id;
-      }),
-    );
-  const before = await leadingCards();
-  await app.page().setViewportSize({ width: 852, height: 393 });
-  await app.waitForFunction(() => innerWidth === 852);
-  await app.evaluate(
-    () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))),
+  const card = app.locator('[data-id="pack"]');
+  await card.focus();
+  assert.equal(await app.locator(".card:focus-visible").count(), 1);
+  assert.equal(await card.evaluate(el => el === document.activeElement), true);
+  assert.equal(await app.locator(".experience-hover").isVisible(), false);
+}
+
+async function runLayoutTests(run) {
+  await run("the hero clears the mobile header and every card fits", app =>
+    checkMobileLayout(app, portraitInsets.top),
   );
-  assert.deepEqual(await leadingCards(), before);
+  await run("rotation keeps every row on the same card", checkRotation);
+  await run("landscape keeps rows inside both side insets", checkLandscape, {
+    viewport: landscape,
+  });
+  await run(
+    "a small phone without insets keeps the hero and card text visible",
+    app => checkMobileLayout(app, fallbackHeaderHeight),
+    { viewport: compact, query: "" },
+  );
+  await run("touch cards do not open a duplicate preview on focus", checkFocus);
+}
+
+async function runLaptopTests(run) {
+  const options = { viewport: laptop, query: "", hasTouch: false };
+  await run("edge drags follow the mouse and leave clicks usable", checkMouseDrag, options);
+  await run(
+    "touch laptops with a fine primary pointer show card descriptions",
+    async app => {
+      const copy = app.locator('[data-id="film"] .card-description');
+      assert.equal(await copy.evaluate(el => getComputedStyle(el).opacity), "1");
+      await checkFocus(app);
+    },
+    { ...options, hybrid: true },
+  );
+}
+
+async function runTouchTests(run) {
+  await run("both swipe directions loop and only taps send", checkCardSwipes);
+  await run("a touchscreen laptop also waits for the gesture to finish", checkCardSwipes, {
+    hybrid: true,
+  });
+  await run("rotation mid-swipe keeps the nearest card", app => checkCardSwipes(app, true));
+  await run(
+    "rotation before release also works without native scrollend",
+    async app => {
+      assert.equal(await app.evaluate(() => "onscrollend" in window), false);
+      await checkCardSwipes(app, true);
+    },
+    { legacyScroll: true },
+  );
 }
 
 for (const engine of [chromium, webkit]) {
@@ -60,35 +88,8 @@ for (const engine of [chromium, webkit]) {
         t.after(() => app.page().close());
         await check(app);
       });
-    await run("the hero clears the mobile header and every card fits", app =>
-      checkLayout(app, 132),
-    );
-    await run("rotation keeps every row on the same card", checkRotation);
-    await run(
-      "landscape keeps rows inside both side insets",
-      async app => {
-        const bounds = await app.locator(".experience-section").first().boundingBox();
-        assert.ok(bounds.x >= 64 && bounds.x + bounds.width <= 852 - 56);
-      },
-      { width: 852, height: 393 },
-    );
-    await run(
-      "a small phone without insets keeps the hero and card text visible",
-      app => checkLayout(app, 112),
-      { width: 320, query: "" },
-    );
-    await run("touch cards do not open a duplicate preview on focus", async app => {
-      await app.locator(".experience-row").first().press("ArrowRight");
-      await waitForCard(app, "pack");
-      await app.locator('[data-id="pack"]').focus();
-      assert.equal(await app.locator(".experience-hover").isVisible(), false);
-    });
-    if (engine === chromium) {
-      await run("both swipe directions loop and only taps send", checkCardSwipes);
-      await run("a touchscreen laptop also waits for the gesture to finish", checkCardSwipes, {
-        hybrid: true,
-      });
-      await run("rotation mid-swipe keeps the nearest card", app => checkCardSwipes(app, true));
-    }
+    await runLayoutTests(run);
+    await runLaptopTests(run);
+    if (engine === chromium) await runTouchTests(run);
   });
 }
