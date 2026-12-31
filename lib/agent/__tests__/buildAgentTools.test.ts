@@ -10,17 +10,21 @@ const ALWAYS_PRESENT = [
   "glob",
   "todo_write",
   "web_fetch",
-  "task",
   "ask_user_question",
 ] as const;
 
 describe("buildAgentTools", () => {
-  it("registers the 10 always-on tools by default", () => {
+  it("registers the 9 always-on tools by default", () => {
     const tools = buildAgentTools();
     for (const name of ALWAYS_PRESENT) {
       expect(tools).toHaveProperty(name);
     }
     expect(tools).not.toHaveProperty("skill");
+  });
+
+  it("does not offer `task` while helpers are switched off", () => {
+    expect(buildAgentTools()).not.toHaveProperty("task");
+    expect(buildAgentTools({ interactive: false })).not.toHaveProperty("task");
   });
 
   it("conditionally adds `skill` when a non-empty skill catalog is provided", () => {

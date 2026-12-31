@@ -132,6 +132,30 @@ describe("runAgentWorkflow — per-iteration agent loop", () => {
     ]);
   });
 
+  // `checkAndReserveHelper` counts these to limit helpers per turn; trimming history would reset it.
+  it("never drops an earlier `task` call from the model input during a turn", async () => {
+    const call = (i: number) => ({
+      role: "assistant",
+      content: [{ type: "tool-call", toolCallId: `t${i}`, toolName: "task", input: {} }],
+    });
+    queueSteps(
+      Array.from({ length: CHAT_AGENT_MAX_ITERATIONS }, (_, i) => ({
+        finishReason: "tool-calls",
+        aborted: false,
+        responseMessage: assistantMessage(`a${i}`),
+        responseMessages: [call(i)],
+      })),
+    );
+
+    await runAgentWorkflow(baseInput);
+
+    const calls = vi.mocked(runAgentStep).mock.calls;
+    expect(calls).toHaveLength(CHAT_AGENT_MAX_ITERATIONS);
+    calls.forEach(([input], n) =>
+      expect(input.modelMessages.slice(1)).toEqual(Array.from({ length: n }, (_, i) => call(i))),
+    );
+  });
+
   it("emits exactly one stream start and one stream finish across a multi-iteration turn", async () => {
     queueSteps([
       {

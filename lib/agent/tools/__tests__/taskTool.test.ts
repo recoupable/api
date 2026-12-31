@@ -12,6 +12,16 @@ vi.mock("@/lib/sandbox/vercel/connect/connectVercel", () => ({
   connectVercel: vi.fn(),
 }));
 
+// Shipped off (see helperLimits); these tests cover the tool switched on.
+vi.mock("@/lib/agent/tools/helperLimits", async importActual => ({
+  ...(await importActual<typeof import("@/lib/agent/tools/helperLimits")>()),
+  HELPERS_ENABLED: true,
+}));
+
+vi.mock("workflow", () => ({
+  getStepMetadata: () => ({ attempt: 1, stepStartedAt: new Date() }),
+}));
+
 const mainModel = { modelId: "anthropic/claude-haiku-4.5" } as never;
 const subagentModelOverride = { modelId: "anthropic/claude-sonnet-4.6" } as never;
 const ctx = {
@@ -60,6 +70,7 @@ describe("taskTool.execute (async generator)", () => {
   it("yields an initial chunk with toolCallCount=0 + startedAt + modelId before the subagent does any work", async () => {
     vi.mocked(streamText).mockReturnValue(makeStreamResult({}) as never);
     const gen = taskTool.execute!({ task: "x", instructions: "y" }, {
+      messages: [],
       experimental_context: ctx,
     } as never) as AsyncGenerator<TaskToolOutput>;
     const first = await gen.next();
@@ -86,6 +97,7 @@ describe("taskTool.execute (async generator)", () => {
     );
     const chunks = (await drainGenerator(
       taskTool.execute!({ task: "x", instructions: "y" }, {
+        messages: [],
         experimental_context: ctx,
       } as never) as AsyncGenerator<TaskToolOutput>,
     )) as TaskToolOutput[];
@@ -110,6 +122,7 @@ describe("taskTool.execute (async generator)", () => {
     );
     const chunks = (await drainGenerator(
       taskTool.execute!({ task: "x", instructions: "y" }, {
+        messages: [],
         experimental_context: ctx,
       } as never) as AsyncGenerator<TaskToolOutput>,
     )) as TaskToolOutput[];
@@ -129,6 +142,7 @@ describe("taskTool.execute (async generator)", () => {
     vi.mocked(streamText).mockReturnValue(makeStreamResult({ responseMessages }) as never);
     const chunks = (await drainGenerator(
       taskTool.execute!({ task: "x", instructions: "y" }, {
+        messages: [],
         experimental_context: ctx,
       } as never) as AsyncGenerator<TaskToolOutput>,
     )) as TaskToolOutput[];
@@ -143,6 +157,7 @@ describe("taskTool.execute (async generator)", () => {
     vi.mocked(streamText).mockReturnValue(makeStreamResult({}) as never);
     await drainGenerator(
       taskTool.execute!({ task: "x", instructions: "y" }, {
+        messages: [],
         experimental_context: { ...ctx, subagentModel: subagentModelOverride },
       } as never) as AsyncGenerator<TaskToolOutput>,
     );
@@ -152,6 +167,7 @@ describe("taskTool.execute (async generator)", () => {
 
   it("throws when agent context is missing the `model` field", async () => {
     const gen = taskTool.execute!({ task: "x", instructions: "y" }, {
+      messages: [],
       experimental_context: { sandbox: ctx.sandbox /* no model */ },
     } as never) as AsyncGenerator<TaskToolOutput>;
     await expect(gen.next()).rejects.toThrow(/model not initialized/i);
@@ -161,6 +177,7 @@ describe("taskTool.execute (async generator)", () => {
     vi.mocked(streamText).mockReturnValue(makeStreamResult({}) as never);
     await drainGenerator(
       taskTool.execute!({ task: "x", instructions: "y" }, {
+        messages: [],
         experimental_context: ctx,
       } as never) as AsyncGenerator<TaskToolOutput>,
     );
@@ -179,6 +196,7 @@ describe("taskTool.execute (async generator)", () => {
     vi.mocked(streamText).mockReturnValue(makeStreamResult({}) as never);
     await drainGenerator(
       taskTool.execute!({ task: "x", instructions: "y" }, {
+        messages: [],
         experimental_context: ctx,
       } as never) as AsyncGenerator<TaskToolOutput>,
     );
@@ -193,10 +211,26 @@ describe("taskTool.execute (async generator)", () => {
 });
 
 describe("taskTool.toModelOutput", () => {
-  it("returns 'Task completed.' when no `final` is present", () => {
-    const out = taskTool.toModelOutput!({ output: {} } as never);
-    expect(out).toEqual({ type: "text", value: "Task completed." });
-  });
+  const NO_SUMMARY = "The subagent ended without a summary. Check its work before relying on it.";
+
+  // Only progress was saved, so the helper was stopped. Never call that done.
+  it.each([{}, { toolCallCount: 3 }, null, undefined, "text", { final: { 0: "x" } }])(
+    "reports a result without a transcript as stopped: %j",
+    output => {
+      const out = taskTool.toModelOutput!({ output } as never);
+      expect(out).toMatchObject({ type: "text", value: expect.stringMatching(/stopped before/) });
+    },
+  );
+
+  it.each([[[]], [[null]], [[{ role: "assistant" }]], [[{ role: "assistant", content: [null] }]]])(
+    "does not throw on a malformed saved transcript: %j",
+    final => {
+      expect(taskTool.toModelOutput!({ output: { final } } as never)).toEqual({
+        type: "text",
+        value: NO_SUMMARY,
+      });
+    },
+  );
 
   it("extracts the last assistant text part from the transcript", () => {
     const out = taskTool.toModelOutput!({
@@ -224,12 +258,12 @@ describe("taskTool.toModelOutput", () => {
     expect(out).toEqual({ type: "text", value: "plain text reply" });
   });
 
-  it("falls back to 'Task completed.' when the last assistant message has no text parts", () => {
+  it("claims neither success nor failure when the last assistant message has no text parts", () => {
     const out = taskTool.toModelOutput!({
       output: {
         final: [{ role: "assistant", content: [{ type: "tool-call", toolName: "bash" }] }],
       },
     } as never);
-    expect(out).toEqual({ type: "text", value: "Task completed." });
+    expect(out).toEqual({ type: "text", value: NO_SUMMARY });
   });
 });

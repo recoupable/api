@@ -1,4 +1,6 @@
 import type { ToolSet } from "ai";
+import { raceToolExecution } from "@/lib/agent/contextManagement/raceToolExecution";
+import { wrapToolAsyncIterable } from "@/lib/agent/contextManagement/wrapToolAsyncIterable";
 
 export class ToolAbortedError extends Error {
   readonly name = "ToolAbortedError" as const;
@@ -8,9 +10,12 @@ export class ToolAbortedError extends Error {
 }
 
 /**
- * Races every tool's `execute` promise against `signal`. On abort, even tools
- * that ignore their own abortSignal reject with {@link ToolAbortedError} so
+ * Races every tool's `execute` against `signal`. On abort, even tools that
+ * ignore their own abortSignal reject with {@link ToolAbortedError} so
  * `streamText` can move on instead of hanging the agent loop.
+ *
+ * `execute` must stay synchronous: the AI SDK only streams a generator tool
+ * (`task`) when the generator itself is returned, not a promise of one.
  */
 export function wrapToolsWithAbort<T extends ToolSet>(tools: T, signal: AbortSignal): T {
   const wrapped: Record<string, T[keyof T]> = {};
@@ -20,23 +25,19 @@ export function wrapToolsWithAbort<T extends ToolSet>(tools: T, signal: AbortSig
       wrapped[name] = tool;
       continue;
     }
-    const originalExecute = execute.bind(tool) as (
-      input: unknown,
-      options: unknown,
-    ) => Promise<unknown>;
+    const originalExecute = execute.bind(tool) as (input: unknown, options: unknown) => unknown;
+    const createAbortError = () => new ToolAbortedError(name);
     wrapped[name] = {
       ...tool,
-      execute: async (input: unknown, options: unknown) => {
-        if (signal.aborted) throw new ToolAbortedError(name);
-        let onAbort: (() => void) | undefined;
-        const abortPromise = new Promise<never>((_, reject) => {
-          onAbort = () => reject(new ToolAbortedError(name));
-          signal.addEventListener("abort", onAbort, { once: true });
-        });
+      execute: (input: unknown, options: unknown) => {
+        if (signal.aborted) return Promise.reject(createAbortError());
         try {
-          return await Promise.race([originalExecute(input, options), abortPromise]);
-        } finally {
-          if (onAbort) signal.removeEventListener("abort", onAbort);
+          const result = originalExecute(input, options);
+          return result !== null && typeof result === "object" && Symbol.asyncIterator in result
+            ? wrapToolAsyncIterable(result as AsyncIterable<unknown>, signal, createAbortError)
+            : raceToolExecution(result, signal, createAbortError);
+        } catch (error) {
+          return Promise.reject(error);
         }
       },
     } as T[keyof T];
