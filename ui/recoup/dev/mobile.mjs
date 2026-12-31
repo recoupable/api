@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { chromium, webkit } from "playwright";
 import { checkCardSwipes } from "./checkCardSwipes.mjs";
 import { checkExperienceHover } from "./checkExperienceHover.mjs";
+import { checkHeldScroll } from "./checkHeldScroll.mjs";
 import { checkMobileLayout } from "./checkMobileLayout.mjs";
 import { checkMouseDrag } from "./checkMouseDrag.mjs";
 import { checkRotation } from "./checkRotation.mjs";
@@ -38,6 +39,7 @@ async function runLayoutTests(run) {
     checkMobileLayout(app, portraitInsets.top),
   );
   await run("rotation keeps every row on the same card", checkRotation);
+  await run("native scrollend during contact waits for release or cancellation", checkHeldScroll);
   await run("landscape keeps rows inside both side insets", checkLandscape, {
     viewport: landscape,
   });

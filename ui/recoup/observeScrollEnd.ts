@@ -22,37 +22,52 @@ function sampleUntilStill(row: HTMLElement, done: () => void) {
 
 function watchMomentum(row: HTMLElement, onEnd: () => void) {
   let cancel: (() => void) | undefined;
-  const finish = () => {
+  const stop = () => {
+    cancel?.();
     cancel = undefined;
+  };
+  const finish = () => {
+    stop();
     onEnd();
   };
-  return {
-    start() {
-      cancel ??= sampleUntilStill(row, finish);
-    },
-    stop() {
-      cancel?.();
-      cancel = undefined;
-    },
+  const start = () => {
+    cancel ??= sampleUntilStill(row, finish);
   };
+  return { start, stop, finish };
 }
 
-/** Pause during touch contact, when even native scrollend can be premature. */
-export function observeScrollEnd(row: HTMLElement, onEnd: () => void) {
-  const fallback = "onscrollend" in window ? undefined : watchMomentum(row, onEnd);
-  const settle = fallback?.start ?? onEnd;
-  let paused = false;
-  const onScroll = () => {
-    if (!paused) settle();
+// A native end during contact may be the last one. Recheck for momentum on release.
+function trackScrollEnd(row: HTMLElement, onEnd: () => void) {
+  const native = "onscrollend" in window;
+  let deferred = false;
+  const momentum = watchMomentum(row, () => {
+    deferred = false;
+    onEnd();
+  });
+  const receive = (paused: boolean) => {
+    if (paused) deferred = true;
+    else if (native) momentum.finish();
+    else momentum.start();
   };
-  row.addEventListener(fallback ? "scroll" : "scrollend", onScroll, { passive: true });
+  const resume = (settled: boolean) => {
+    if (settled) deferred = false;
+    else if (!native || deferred) momentum.start();
+  };
+  return { event: native ? "scrollend" : "scroll", receive, pause: momentum.stop, resume };
+}
+
+/** Don't move cards while a finger is on the row. */
+export function observeScrollEnd(row: HTMLElement, onEnd: () => void) {
+  const events = trackScrollEnd(row, onEnd);
+  let paused = false;
+  row.addEventListener(events.event, () => events.receive(paused), { passive: true });
   const pause = () => {
     paused = true;
-    fallback?.stop();
+    events.pause();
   };
   const resume = ({ settled }: { settled: boolean }) => {
     paused = false;
-    if (!settled) fallback?.start();
+    events.resume(settled);
   };
   return { pause, resume, isPaused: () => paused };
 }

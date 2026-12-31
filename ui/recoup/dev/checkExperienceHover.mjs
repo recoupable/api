@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { checkFilmLaunch } from "./checkFilmLaunch.mjs";
 import { alignmentTolerance } from "./mobileLayout.mjs";
 
+const DISMISSAL_CHECK_MS = 250;
+
 async function checkMediaReturn(card, panel) {
   const video = await card.locator("video").elementHandle();
   await card.hover();
@@ -10,6 +12,10 @@ async function checkMediaReturn(card, panel) {
   assert.ok(await video.evaluate(el => el.closest(".experience-hover") !== null));
   await panel.press("Escape");
   await panel.waitFor({ state: "hidden" });
+  assert.ok(await card.evaluate(el => document.activeElement === el), "Escape returns focus");
+  // The pointer is still on the card. Dismissal must outlast the hover delay.
+  await card.page().waitForTimeout(DISMISSAL_CHECK_MS);
+  assert.equal(await panel.isVisible(), false);
   assert.ok(await video.evaluate(el => el.closest(".card")?.dataset.id === "film"));
   assert.equal(await card.locator("video").count(), 1);
 }

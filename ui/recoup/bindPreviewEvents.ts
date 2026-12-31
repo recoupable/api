@@ -14,8 +14,10 @@ function bindCardPointer(container: HTMLElement, events: PreviewEvents) {
   container.addEventListener("pointerover", event => {
     if (event.pointerType !== "mouse") return;
     const card = (event.target as HTMLElement).closest<HTMLElement>(".card");
-    if (!card || card === preview.current || card.contains(event.relatedTarget as Node | null))
-      return;
+    const from = event.relatedTarget as Node | null;
+    if (!card || card === preview.current || card.contains(from)) return;
+    // Removing a preview can expose the card beneath a stationary pointer.
+    if (preview.panel.hidden && preview.panel.contains(from)) return;
     clearTimeout(preview.timer);
     preview.timer = setTimeout(() => show(card), HOVER_OPEN_MS);
   });
@@ -49,13 +51,18 @@ function bindPanel({ preview, scheduleHide }: PreviewEvents) {
   panel.addEventListener("focusout", scheduleHide);
 }
 
-function bindDismissal(container: HTMLElement, hide: () => void) {
+function bindDismissal(container: HTMLElement, preview: ExperiencePreview, hide: () => void) {
   container.addEventListener("pointerdown", hide);
   container.addEventListener("click", hide);
   document.addEventListener("scroll", hide, true);
   window.addEventListener("resize", hide);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") hide();
+    if (event.key !== "Escape") return;
+    // Restore focus while the card is still current so focusin cannot reopen it.
+    if (preview.panel.contains(document.activeElement)) {
+      preview.current?.focus({ preventScroll: true });
+    }
+    hide();
   });
 }
 
@@ -73,5 +80,5 @@ export function bindPreviewEvents(
   bindCardPointer(container, events);
   bindCardFocus(container, events);
   bindPanel(events);
-  bindDismissal(container, hide);
+  bindDismissal(container, preview, hide);
 }
