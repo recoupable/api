@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RetryableError } from "workflow";
 import { fetchLuminateStreams } from "../fetchLuminateStreams";
 
 const input = { isrc: "USAAA2400001", since: "2026-09-01", until: "2026-09-02" };
@@ -47,6 +48,24 @@ describe("fetchLuminateStreams", () => {
         .mockResolvedValueOnce(new Response(null, { status: 404 })),
     );
     expect(await fetchLuminateStreams(input)).toBeNull();
+  });
+  it("tries one fresh token before reporting a repeated recording 401", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ access_token: "first" }))
+      .mockResolvedValueOnce(new Response("private body", { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ access_token: "second" }))
+      .mockResolvedValueOnce(new Response("private body", { status: 401 }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(fetchLuminateStreams(input)).rejects.toThrow(
+      /^Luminate recording unavailable \(HTTP 401\)$/,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(fetcher.mock.calls[3][1].headers.authorization).toBe("second");
+  });
+  it.each([429, 503])("leaves HTTP %i to the SDK retry policy", async status => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("private body", { status })));
+    await expect(fetchLuminateStreams(input)).rejects.toBeInstanceOf(RetryableError);
   });
   it("does not expose upstream error bodies or credentials", async () => {
     vi.stubGlobal(
