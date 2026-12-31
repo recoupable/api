@@ -156,7 +156,7 @@ describe("discoverSkills", () => {
     });
   });
 
-  it("loads skills in parallel, never more than two at a time, and keeps directory order", async () => {
+  it("loads skills one at a time, in directory order", async () => {
     const sb = makeSandbox();
     const names = Array.from({ length: 20 }, (_, i) => `skill-${i}`);
     sb.readdir.mockResolvedValue(names.map(name => makeDirent(name, true)));
@@ -176,7 +176,7 @@ describe("discoverSkills", () => {
     });
     const skills = await discoverSkills(sb as never, ["/sandbox/mono/skills"]);
     expect(skills.map(s => s.name)).toEqual(names);
-    expect(peak).toBe(2);
+    expect(peak).toBe(1);
   });
 
   it("keeps the first duplicate and the warning order when later skills answer first", async () => {

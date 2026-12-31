@@ -40,35 +40,18 @@ describe("resolveSandboxHomeDirectory", () => {
     const messages = error.mock.calls.map(([message]) => message);
     error.mockRestore();
     expect(home).toBe("/root");
+    expect(exec).toHaveBeenCalledTimes(1);
     expect(messages).toEqual([expect.stringContaining("Status code 429 is not ok")]);
   });
 
-  it("tries again after the given waits only when the probe could not run", async () => {
-    vi.useFakeTimers();
-    const refused = { success: false, exitCode: null, stdout: "", stderr: "429", truncated: false };
-    const found = { ...refused, success: true, exitCode: 0, stdout: "/home/agent" };
-    const exec = vi.fn().mockResolvedValueOnce(refused).mockResolvedValue(found);
-    const started = Date.now();
-    const home = resolveSandboxHomeDirectory({ workingDirectory: "/w", exec } as never, [5, 15]);
-    await vi.runAllTimersAsync();
-    expect(await home).toBe("/home/agent");
-    expect(Date.now() - started).toBe(5);
-    expect(exec).toHaveBeenCalledTimes(2);
-    vi.useRealTimers();
-  });
-
-  it("does not try again when the first probe already took a long time", async () => {
-    vi.useFakeTimers();
+  it("asks once and stays quiet when the command ran and failed", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const exec = vi.fn(async () => {
-      await new Promise(resolve => setTimeout(resolve, 40_000));
-      return { success: false, exitCode: null, stdout: "", stderr: "429", truncated: false };
-    });
-    const home = resolveSandboxHomeDirectory({ workingDirectory: "/w", exec } as never, [5, 15]);
-    await vi.runAllTimersAsync();
-    expect(await home).toBe("/root");
-    expect(exec).toHaveBeenCalledTimes(1);
+    const sandbox = fakeSandbox(async () => ({ success: false, stdout: "" }));
+    const home = await resolveSandboxHomeDirectory(sandbox as never);
+    const logged = error.mock.calls.length;
     error.mockRestore();
-    vi.useRealTimers();
+    expect(home).toBe("/root");
+    expect(sandbox.exec).toHaveBeenCalledTimes(1);
+    expect(logged).toBe(0);
   });
 });
