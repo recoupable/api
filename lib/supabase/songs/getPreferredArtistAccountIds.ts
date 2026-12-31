@@ -2,6 +2,7 @@ import supabase from "../serverClient";
 import { Tables } from "@/types/database.types";
 import { toDateValue } from "@/lib/time/toDateValue";
 import { insertAccount } from "@/lib/supabase/accounts/insertAccount";
+import { getKnownArtistAccountIds } from "./getKnownArtistAccountIds";
 
 /**
  * For each artist name, finds the associated account/artist ID preferring the
@@ -20,8 +21,16 @@ export async function getPreferredArtistAccountIds(
     new Set(artistNames.map(name => name.trim()).filter((name): name is string => name.length > 0)),
   );
 
+  const knownIds = await getKnownArtistAccountIds(uniqueNames);
+
   for (const name of uniqueNames) {
     const normalized = name.toLowerCase();
+
+    const knownId = knownIds.get(name);
+    if (knownId) {
+      result.set(normalized, knownId);
+      continue;
+    }
 
     try {
       const { data, error } = await supabase
