@@ -21,7 +21,7 @@ Apply database migration `20261009193000_catalog_daily_stream_tracking.sql` befo
 
 Vercel Cron calls `/api/internal/catalog-stream-maintenance` at 09:00 UTC, protected by `CRON_SECRET`. A durable cursor-paginated dispatcher starts enabled catalogs. Each catalog revision can claim one run per UTC day. Repeated enable/refresh cannot duplicate collection; disable/re-enable creates a new revision. A failed daily claim can run again the next day. Workflow infrastructure retries steps up to three times; Luminate 429/5xx use bounded backoff. One exhausted provider failure records a gap and continues remaining recordings. A write-fencing refusal cancels the run; storage failures fail it.
 
-Shared authentication failures stop the run with `failed` and `provider_authentication_failed`. This includes a recording 401 after one token refresh or a recording 403. A revoked run or removed recording cancels collection. Earlier committed observations remain available.
+Shared authentication failures stop the run with `failed` and `provider_authentication_failed`. This includes a recording 401 after one token refresh or a recording 403. Login timeouts (HTTP 408) use the same one-minute retry delay as login 429 and 5xx responses. Once retries run out, collection continues with the next recording. A revoked run or removed recording cancels collection. Earlier committed observations remain available.
 
 If every individual fetch throws after retries, the run ends as `failed` with `collection_failed_or_revoked` and retains the individual failure receipts. A provider-reported missing recording (404) or omitted dates still count as gaps in a `partial` run. Check per-recording coverage before comparing days.
 

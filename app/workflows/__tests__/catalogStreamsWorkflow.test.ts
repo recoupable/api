@@ -136,13 +136,34 @@ describe("catalogStreamsWorkflow", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
-  it("keeps a reported zero and isolates a transient error after retries", async () => {
+  it.each([
+    "Luminate authentication temporarily unavailable",
+    "Luminate authentication unavailable (HTTP 408)",
+  ])("keeps a reported zero after an isolated step failure: %s", async message => {
     vi.mocked(fetchCatalogStreamTrackStep)
-      .mockRejectedValueOnce(new StepError("Luminate authentication temporarily unavailable"))
+      .mockRejectedValueOnce(new StepError(message))
       .mockResolvedValueOnce(observed);
     await catalogStreamsWorkflow("run");
+    expect(writeCatalogStreamTrackStep).toHaveBeenNthCalledWith(1, "run", "USAAA2400001", {
+      state: "failed",
+    });
     expect(writeCatalogStreamTrackStep).toHaveBeenLastCalledWith("run", "USAAA2400002", observed);
     expect(markCatalogStreamRunStep).toHaveBeenCalledExactlyOnceWith("run", "partial");
+  });
+
+  it.each([
+    "Luminate authentication temporarily unavailable",
+    "Luminate authentication unavailable (HTTP 408)",
+  ])("fails the collection after every login exhausts retries: %s", async message => {
+    vi.mocked(fetchCatalogStreamTrackStep).mockRejectedValue(new StepError(message));
+    await catalogStreamsWorkflow("run");
+    expect(fetchCatalogStreamTrackStep).toHaveBeenCalledTimes(2);
+    expect(writeCatalogStreamTrackStep).toHaveBeenCalledTimes(2);
+    expect(markCatalogStreamRunStep).toHaveBeenCalledExactlyOnceWith(
+      "run",
+      "failed",
+      "collection_failed_or_revoked",
+    );
   });
 
   it("completes an empty catalog without a fetch", async () => {

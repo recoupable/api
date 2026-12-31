@@ -32,7 +32,7 @@ export async function getLuminateAccessToken(
     });
     if (!response.ok) {
       await response.body?.cancel();
-      if (response.status === 429 || response.status >= 500)
+      if (response.status === 408 || response.status === 429 || response.status >= 500)
         throw new RetryableError("Luminate authentication temporarily unavailable", {
           retryAfter: "1m",
         });

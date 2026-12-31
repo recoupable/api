@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RetryableError } from "workflow";
+import { FatalError, RetryableError } from "workflow";
 import { fetchLuminateStreams } from "../fetchLuminateStreams";
 
 const input = { isrc: "USAAA2400001", since: "2026-09-01", until: "2026-09-02" };
@@ -63,18 +63,26 @@ describe("fetchLuminateStreams", () => {
     expect(fetcher).toHaveBeenCalledTimes(4);
     expect(fetcher.mock.calls[3][1].headers.authorization).toBe("second");
   });
-  it.each([429, 503])("leaves HTTP %i to the SDK retry policy", async status => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("private body", { status })));
+  it.each([429, 503])("retries recording HTTP %i after successful login", async status => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ access_token: "t" }))
+      .mockResolvedValueOnce(new Response("private body", { status }));
+    vi.stubGlobal("fetch", fetcher);
     await expect(fetchLuminateStreams(input)).rejects.toBeInstanceOf(RetryableError);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[1][0]).toContain(`/musical_recordings/${input.isrc}?`);
   });
-  it("does not expose upstream error bodies or credentials", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response("private-password", { status: 403 })),
+  it.each([401, 403])("stops on login HTTP %i without exposing the body", async status => {
+    const fetcher = vi.fn().mockResolvedValue(new Response("private-password", { status }));
+    vi.stubGlobal("fetch", fetcher);
+    const request = fetchLuminateStreams(input);
+    await expect(request).rejects.toBeInstanceOf(FatalError);
+    await expect(request).rejects.toHaveProperty(
+      "message",
+      `Luminate authentication unavailable (HTTP ${status})`,
     );
-    await expect(fetchLuminateStreams(input)).rejects.toThrow(
-      /^Luminate authentication unavailable \(HTTP 403\)$/,
-    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it("rejects invalid identifiers before sending credentials", async () => {
     const f = vi.fn();

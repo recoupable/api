@@ -11,6 +11,8 @@ function stepFailure(error: unknown) {
   if (typeof message !== "string") return;
   if (message === "Catalog stream run revoked" || message === "Recording removed from catalog")
     return "cancelled";
+  // Older histories recorded login timeouts as fatal step failures. Isolate that recording.
+  if (message === "Luminate authentication unavailable (HTTP 408)") return;
   if (
     message === "Luminate is not configured" ||
     /^Luminate authentication unavailable \(HTTP \d+\)$/.test(message) ||
