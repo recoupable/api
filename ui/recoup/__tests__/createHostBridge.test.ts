@@ -90,13 +90,15 @@ it("applies mobile insets on connect and follows the host back to inline mode", 
     context: {
       platform: "mobile",
       displayMode: "fullscreen",
-      safeAreaInsets: { top: 132, bottom: 94, left: 0, right: 0 },
+      safeAreaInsets: { top: 132, bottom: 94, left: 64, right: 56 },
     },
   });
   try {
     expect(h.root.dataset).toMatchObject({ platform: "mobile", displayMode: "fullscreen" });
     expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-top", "132px");
     expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-bottom", "94px");
+    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-left", "64px");
+    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-right", "56px");
     h.bridge.setHostContext({
       platform: "mobile",
       displayMode: "inline",
@@ -105,6 +107,8 @@ it("applies mobile insets on connect and follows the host back to inline mode", 
     await vi.waitFor(() => expect(h.root.dataset).toMatchObject({ displayMode: "inline" }));
     expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-top", "0px");
     expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-bottom", "0px");
+    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-left", "0px");
+    expect(h.root.style.setProperty).toHaveBeenCalledWith("--host-right", "0px");
   } finally {
     await h.close();
   }

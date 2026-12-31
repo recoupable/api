@@ -1,21 +1,3 @@
-@media (max-width: 850px) {
-  #cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .header-label {
-    display: none;
-  }
-  .hero {
-    gap: 24px;
-  }
-  .how-it-works {
-    min-width: 250px;
-    padding: 22px;
-  }
-  .hero h1 {
-    font-size: clamp(32px, 4.4vw, 56px);
-  }
-}
 @media (max-width: 640px) {
   main {
     padding-top: max(28px, var(--safe-top));
@@ -31,52 +13,8 @@
   .hero-description {
     font-size: 16px;
   }
-  .how-it-works {
-    margin-top: 24px;
-    padding: 18px;
-  }
-  .how-it-works ol {
-    gap: 12px;
-    margin-top: 16px;
-  }
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 18px;
-  }
-  .search,
-  input {
-    width: 100%;
-  }
-  .filter-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-    margin: 18px 0;
-  }
-  #filters {
-    gap: 2px;
-  }
-  #filters button {
-    padding: 10px 12px;
-  }
-  #result-count {
-    margin: 0;
-  }
   dialog {
     padding: 28px 22px;
-  }
-  .card-title {
-    font-size: 18px;
-  }
-}
-@media (max-width: 480px) {
-  #cards {
-    grid-template-columns: 1fr;
-    gap: 28px;
-  }
-  .card-title {
-    font-size: 22px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

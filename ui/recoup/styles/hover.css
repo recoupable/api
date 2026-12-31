@@ -1,0 +1,69 @@
+/* Floating expansion: thumbnail above, information panel below. */
+.experience-hover {
+  position: fixed;
+  z-index: 50;
+  transform-origin: top left;
+  cursor: pointer;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 16px 48px rgba(0, 0, 0, 0.28),
+    0 0 0 1px var(--line);
+}
+.experience-hover:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 4px;
+}
+.experience-hover[hidden] {
+  display: none;
+}
+.hover-thumbnail {
+  position: relative;
+  aspect-ratio: 16/10;
+  background: var(--text);
+  overflow: hidden;
+}
+.hover-thumbnail video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.hover-image-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 45%, rgba(0, 0, 0, 0.75));
+}
+.hover-thumbnail h3 {
+  position: absolute;
+  bottom: 24px;
+  left: 24px;
+  right: 24px;
+  margin: 0;
+  color: #fff;
+  font-size: 30px;
+  line-height: 1.08;
+  letter-spacing: -0.8px;
+}
+.hover-information {
+  padding: 24px;
+}
+.hover-category {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+  font-weight: 600;
+}
+.hover-information p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+}

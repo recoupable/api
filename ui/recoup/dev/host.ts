@@ -5,6 +5,7 @@ import { z } from "zod";
 const query = new URLSearchParams(location.search);
 const sidebar = query.get("surface") !== "thread";
 const extended = !query.has("standard");
+const landscape = window.innerWidth > window.innerHeight;
 const iframe = document.createElement("iframe");
 iframe.title = "Recoup extension";
 iframe.style.cssText = "width:100%;height:80vh;border:0";
@@ -26,7 +27,12 @@ const bridge = new AppBridge(
       ...(query.has("mobile")
         ? {
             platform: "mobile" as const,
-            safeAreaInsets: { top: 132, bottom: 96, left: 0, right: 0 },
+            safeAreaInsets: {
+              top: 132,
+              bottom: 94,
+              left: landscape ? 64 : 0,
+              right: landscape ? 56 : 0,
+            },
           }
         : {}),
       toolInfo: {
