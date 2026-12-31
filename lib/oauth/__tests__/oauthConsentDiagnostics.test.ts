@@ -117,13 +117,13 @@ function fixture() {
     adapter,
     resolveIdentity,
   });
-  const request = async (body?: unknown, query = "") => {
+  const request = async (body?: unknown, query = "", authenticated = true) => {
     const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), {
       method: body ? "POST" : "GET",
       url: `/interaction/private-interaction${query}`,
       headers: {
         origin: "https://chat.example",
-        authorization: "Bearer private-token",
+        authorization: authenticated ? "Bearer private-token" : undefined,
         "content-type": "application/json",
         cookie: "private-cookie",
       },
@@ -326,4 +326,26 @@ it("keeps co-requested limited scope descriptions distinct in selected consent",
     { scope: "mcp:write", description: "Create personal artists and update their profiles" },
     { scope: "mcp:tools", description: expect.stringContaining("one selected workspace") },
   ]);
+});
+
+it.each([
+  ["https://chatgpt.com/connector_platform_oauth_redirect", "ChatGPT"],
+  ["https://chatgpt.com/connector/oauth/abc-123", "ChatGPT"],
+  ["https://chatgpt.com.example.org/connector/oauth/abc", null],
+  ["https://chatgpt.com/connector/oauth/abc?next=evil", null],
+  ["https://example.org/callback", null],
+])("limits signed-out display data for %s", async (redirect_uri, destination) => {
+  const f = fixture();
+  Object.assign(f.details.params, { redirect_uri });
+  expect(await f.request(undefined, "?display=destination", false)).toEqual({
+    status: 200,
+    body: { destination },
+  });
+  expect(f.resolveIdentity).not.toHaveBeenCalled();
+  expect(f.provider.Client.find).not.toHaveBeenCalled();
+  expect(f.provider.interactionResult).not.toHaveBeenCalled();
+  expect((await f.request(undefined, "", false)).status).toBe(401);
+  expect((await f.request({ decision: "approve" }, "?display=destination", false)).status).toBe(
+    401,
+  );
 });

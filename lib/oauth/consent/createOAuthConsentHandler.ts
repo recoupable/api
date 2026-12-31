@@ -51,6 +51,22 @@ export function createOAuthConsentHandler(options: {
         res.end();
         return;
       }
+      // Only expose the destination label for this browser-bound interaction.
+      // A dynamically registered client's display name is self-reported.
+      if (
+        req.method === "GET" &&
+        new URL(req.url ?? "", config.resource).search === "?display=destination" &&
+        !req.headers.authorization
+      ) {
+        const redirect = details.params.redirect_uri;
+        const chatGPT =
+          typeof redirect === "string" &&
+          /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]+)$/.test(
+            redirect,
+          );
+        reply(200, { destination: chatGPT ? "ChatGPT" : null });
+        return;
+      }
       const bearer = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "");
       if (!bearer) {
         reply(401, { error: "login_required" });
