@@ -6,7 +6,8 @@ import { insertAccount } from "@/lib/supabase/accounts/insertAccount";
 vi.mock("../../serverClient", () => ({ default: { from: vi.fn() } }));
 vi.mock("@/lib/supabase/accounts/insertAccount", () => ({ insertAccount: vi.fn() }));
 
-type Row = { id: string; name: string; account_artist_ids: { artist_id: string }[] };
+type Link = { artist_id: string; updated_at: string | null };
+type Row = { id: string; name: string; account_artist_ids: Link[] };
 
 const row = (name: string, links: string[] = []): Row => ({
   id: `id:${name}`,
@@ -98,6 +99,19 @@ describe("getPreferredArtistAccountIds", () => {
     expect(result.size).toBe(53);
   });
 
+  it("picks the newest of several links, in a lookup of its own after the batch", async () => {
+    rows[3].account_artist_ids = [
+      { artist_id: "oldest", updated_at: "2026-01-01" },
+      { artist_id: "newest", updated_at: "2026-03-01" },
+      { artist_id: "middle", updated_at: "2026-02-01" },
+    ];
+
+    const result = await getPreferredArtistAccountIds(existing);
+
+    expect(calls).toEqual(["sample", "batch of 25", "batch of 25", "Existing 3"]);
+    expect(result.get("existing 3")).toBe("newest");
+  });
+
   // Skipping lookups only for some names would bring overlapping imports to the same new
   // artist closer together, and both could then create it.
   it.each([
@@ -134,13 +148,26 @@ describe("getPreferredArtistAccountIds", () => {
     expect(result.get("a%")).toBe("id:Abba");
   });
 
+  it("prefers an exact name over a pattern match with a newer link", async () => {
+    const newer = row("Abba");
+    newer.account_artist_ids = [{ artist_id: "newer pattern match", updated_at: "2026-03-01" }];
+    const exact = row("A%");
+    exact.account_artist_ids = [{ artist_id: "older exact match", updated_at: "2026-01-01" }];
+    rows.push(newer, exact);
+
+    const result = await getPreferredArtistAccountIds(["A%"]);
+
+    expect(calls).toEqual(["A%"]);
+    expect(result.get("a%")).toBe("older exact match");
+  });
+
   it.each([1, 2, 10, 24, 25, 26, 100])(
     "finds a duplicate account just past a server limit of %i rows",
     async limit => {
       const names = existing.slice(0, 25);
       const padding = Array.from({ length: 100 }, () => row("Existing 24"));
       const twin = { ...row("Existing 0", ["twin link"]), id: "twin" };
-      twin.account_artist_ids = [{ artist_id: "twin link", updated_at: "2026-01-01" } as never];
+      twin.account_artist_ids = [{ artist_id: "twin link", updated_at: "2026-01-01" }];
       rows = [...names.map(name => row(name)), ...padding];
       rows.splice(limit, 0, twin);
       rowLimit = limit;
