@@ -2,13 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { start } from "workflow/api";
 import { sandboxLifecycleWorkflow } from "@/app/workflows/sandboxLifecycleWorkflow";
 import { runKick } from "@/lib/sandbox/runKick";
-import { selectChats } from "@/lib/supabase/chats/selectChats";
+import { selectChatIdsWithActiveStream } from "@/lib/supabase/chats/selectChatIdsWithActiveStream";
 import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
 import { updateSessionWhere } from "@/lib/supabase/sessions/updateSessionWhere";
 
 vi.mock("workflow/api", () => ({ start: vi.fn() }));
 vi.mock("@/app/workflows/sandboxLifecycleWorkflow", () => ({ sandboxLifecycleWorkflow: vi.fn() }));
-vi.mock("@/lib/supabase/chats/selectChats", () => ({ selectChats: vi.fn() }));
+vi.mock("@/lib/supabase/chats/selectChatIdsWithActiveStream", () => ({
+  selectChatIdsWithActiveStream: vi.fn(),
+}));
 vi.mock("@/lib/supabase/sessions/selectSessions", () => ({ selectSessions: vi.fn() }));
 vi.mock("@/lib/supabase/sessions/updateSessionWhere", () => ({ updateSessionWhere: vi.fn() }));
 
@@ -25,8 +27,8 @@ const givenLease = (lease: string | null, overdueMs: number) => {
   };
   vi.mocked(selectSessions).mockImplementation(async () => [{ ...row }] as never);
 };
-const givenStream = (id: string | null) =>
-  vi.mocked(selectChats).mockResolvedValue([{ active_stream_id: id }] as never);
+const givenStream = (running: boolean) =>
+  vi.mocked(selectChatIdsWithActiveStream).mockResolvedValue(running ? [{ id: "c" }] : []);
 
 describe("runKick", () => {
   beforeEach(() => {
@@ -34,12 +36,12 @@ describe("runKick", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.mocked(start).mockResolvedValue({ runId: "wrun" } as never);
     vi.mocked(updateSessionWhere).mockResolvedValue(true);
-    givenStream(null);
+    givenStream(false);
   });
 
   it("keeps the current run while a chat turn is still running", async () => {
     givenLease("current", 10 * 60_000);
-    givenStream("wrun_turn");
+    givenStream(true);
     await kick();
     expect(updateSessionWhere).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
@@ -47,7 +49,7 @@ describe("runKick", () => {
 
   it("keeps the current run when the chats cannot be read", async () => {
     givenLease("current", 10 * 60_000);
-    vi.mocked(selectChats).mockResolvedValue(null);
+    vi.mocked(selectChatIdsWithActiveStream).mockResolvedValue(null);
     await kick();
     expect(start).not.toHaveBeenCalled();
   });
@@ -90,7 +92,7 @@ describe("runKick", () => {
 
   it("starts a run during a turn when none holds the lease", async () => {
     givenLease(null, 10 * 60_000);
-    givenStream("wrun_turn");
+    givenStream(true);
     await kick();
     expect(start).toHaveBeenCalledOnce();
   });
@@ -99,6 +101,6 @@ describe("runKick", () => {
     givenLease("current", 60_000);
     await kick();
     expect(start).not.toHaveBeenCalled();
-    expect(selectChats).not.toHaveBeenCalled();
+    expect(selectChatIdsWithActiveStream).not.toHaveBeenCalled();
   });
 });

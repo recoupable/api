@@ -42,10 +42,10 @@ vi.mock("@/lib/sandbox/factory", () => ({
     };
   },
 }));
-vi.mock("@/lib/supabase/chats/selectChats", () => ({
-  selectChats: async () => {
+vi.mock("@/lib/supabase/chats/selectChatIdsWithActiveStream", () => ({
+  selectChatIdsWithActiveStream: async () => {
     await beforeCall();
-    return [{ active_stream_id: world.stream }];
+    return world.stream ? [{ id: "c" }] : [];
   },
 }));
 vi.mock("@/lib/supabase/sessions/selectSessions", () => ({
