@@ -1,6 +1,7 @@
 import { assertNoRetainedFieldModelInput } from "@/lib/chat/retained-field/assertNoRetainedFieldModelInput";
 import { taskToModelOutput } from "@/lib/agent/tools/taskToModelOutput";
 import { convertToModelMessages, type ModelMessage, type Tool, type UIMessage } from "ai";
+import { z } from "zod";
 
 /**
  * Convert the turn's UI messages to model messages, once, before the loop.
@@ -22,7 +23,8 @@ export async function convertMessagesStep(messages: UIMessage[]): Promise<ModelM
 
   assertNoRetainedFieldModelInput(messages);
 
-  return convertToModelMessages(messages, {
-    tools: { task: { toModelOutput: taskToModelOutput } as Tool },
-  });
+  // Only read for `toModelOutput`. It cannot run and is never offered to a model,
+  // and saved input is not checked, so the schema accepts anything.
+  const savedTask: Tool = { inputSchema: z.unknown(), toModelOutput: taskToModelOutput };
+  return convertToModelMessages(messages, { tools: { task: savedTask } });
 }

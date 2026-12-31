@@ -8,7 +8,7 @@ import { HELPER_LIMITS, HELPERS_ENABLED } from "@/lib/agent/tools/helperLimits";
 const startedFrom = new WeakMap<ModelMessage[], number>();
 
 /**
- * Decide whether a `task` helper may start, and count it if so.
+ * Check whether a `task` helper may start and, if so, count it as started.
  *
  * @param opts.messages - The parent prompt this `task` call answers.
  * @param opts.task - Short description the parent gave the helper.
@@ -17,7 +17,7 @@ const startedFrom = new WeakMap<ModelMessage[], number>();
  * @param opts.remainingMs - Time left for helpers in this durable step.
  * @returns Why the helper may not start, written for the parent model, or `undefined` to start.
  */
-export function refuseHelper(opts: {
+export function checkAndReserveHelper(opts: {
   messages: ModelMessage[];
   task: string;
   instructions: string;

@@ -7,11 +7,12 @@ import {
   wrapToolsWithAbort,
 } from "@/lib/agent/contextManagement/wrapToolsWithAbort";
 import { buildSubagentTools } from "@/lib/agent/tools/buildSubagentTools";
+import { checkAndReserveHelper } from "@/lib/agent/tools/checkAndReserveHelper";
+import { getHelperStopReason } from "@/lib/agent/tools/getHelperStopReason";
 import { getLastAssistantText } from "@/lib/agent/tools/getLastAssistantText";
 import { getSubagentModel } from "@/lib/agent/tools/getSubagentModel";
 import { HELPER_LIMITS } from "@/lib/agent/tools/helperLimits";
 import { limitHelperTools } from "@/lib/agent/tools/limitHelperTools";
-import { refuseHelper } from "@/lib/agent/tools/refuseHelper";
 import { taskToModelOutput } from "@/lib/agent/tools/taskToModelOutput";
 import { sumLanguageModelUsage } from "@/lib/agent/messageMetadata/sumLanguageModelUsage";
 
@@ -116,7 +117,7 @@ IMPORTANT:
     const startedAt = Date.now();
     const { attempt, stepStartedAt } = getStepMetadata();
     const remainingMs = +stepStartedAt + HELPER_LIMITS.stepMs - startedAt;
-    const refusal = refuseHelper({ messages, task, instructions, attempt, remainingMs });
+    const refusal = checkAndReserveHelper({ messages, task, instructions, attempt, remainingMs });
     if (refusal) {
       yield { final: [{ role: "assistant", content: refusal }], toolCallCount: 0, startedAt };
       return;
@@ -222,24 +223,17 @@ IMPORTANT:
     // The user's Stop, not a limit: the caller reports it as cancelled.
     if (abortSignal?.aborted) throw new ToolAbortedError("task");
 
-    const stopReason = timedOut
-      ? "it ran out of time"
-      : failed
-        ? "its model request failed"
-        : finishReason === "length"
-          ? `it reached the ${HELPER_LIMITS.outputTokensPerCall} token limit for one reply`
-          : finishReason === "tool-calls"
-            ? steps >= SUBAGENT_STEP_LIMIT
-              ? `it reached its limit of ${SUBAGENT_STEP_LIMIT} steps`
-              : toolCallCount >= HELPER_LIMITS.toolCallsAsked
-                ? "it asked for too many tool calls"
-                : "it reached its token limit"
-            : undefined;
-    const lastText = getLastAssistantText(final);
-    if (stopReason || !lastText) {
-      const why = stopReason ? `stopped early because ${stopReason}` : "ended without a summary";
+    const stopReason = getHelperStopReason({
+      timedOut,
+      failed,
+      finishReason,
+      steps,
+      toolCallCount,
+    });
+    if (stopReason) {
+      const lastText = getLastAssistantText(final);
       const text = [
-        `The subagent ${why}, after asking for ${toolCallCount} tool calls. Anything it already changed is still changed, so check before repeating work.`,
+        `The subagent stopped early because ${stopReason}, after asking for ${toolCallCount} tool calls. Anything it already changed is still changed, so check before repeating work.`,
         ...(lastText ? [`Its last message was: ${lastText}`] : []),
       ].join("\n\n");
       final = [...final, { role: "assistant", content: [{ type: "text", text }] }];

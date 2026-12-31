@@ -132,7 +132,7 @@ describe("runAgentWorkflow — per-iteration agent loop", () => {
     ]);
   });
 
-  // `refuseHelper` counts these to limit helpers per turn; trimming history would reset it.
+  // `checkAndReserveHelper` counts these to limit helpers per turn; trimming history would reset it.
   it("never drops an earlier `task` call from the model input during a turn", async () => {
     const call = (i: number) => ({
       role: "assistant",

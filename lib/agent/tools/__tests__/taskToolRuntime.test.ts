@@ -7,6 +7,7 @@ import {
   type UIMessage,
 } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
+import { convertMessagesStep } from "@/app/lib/workflows/convertMessagesStep";
 import { wrapToolsWithAbort } from "@/lib/agent/contextManagement/wrapToolsWithAbort";
 import { HELPER_LIMITS } from "@/lib/agent/tools/helperLimits";
 import { taskTool, type TaskToolOutput } from "@/lib/agent/tools/taskTool";
@@ -25,6 +26,7 @@ vi.mock("@/lib/sandbox/vercel/connect/connectVercel", () => ({ connectVercel: vi
 const limits = HELPER_LIMITS as { -readonly [K in keyof typeof HELPER_LIMITS]: number };
 const shipped = { ...HELPER_LIMITS };
 const exec = vi.fn();
+const NO_SUMMARY = /^The subagent ended without a summary\. Check its work before relying on it\.$/;
 const never = new Promise<never>(() => {});
 
 type Reply = Array<{ call: string; input?: unknown } | { text: string }>;
@@ -390,8 +392,18 @@ describe("task failures: each gives the parent a normal result", () => {
     expect((await run(helper)).parentSees).toEqual(["ok"]);
   });
 
-  it("says when a helper ended without a summary", async () => {
-    expect((await run(model(() => []))).parentSees[0]).toMatch(/ended without a summary/);
+  it.each<[string, Script, RegExp]>([
+    ["a summary", () => [{ text: " Done.\n" }], /^ Done\.\n$/],
+    ["no reply", () => [], NO_SUMMARY],
+    ["tools, then no reply", n => (n ? [] : [{ call: "bash" }]), NO_SUMMARY],
+    ["tools, then blank text", n => (n ? [{ text: " \n" }] : [{ call: "bash" }]), NO_SUMMARY],
+    ["a failed model", () => Promise.reject(new Error("down")), /model request failed/],
+  ])("tells the parent the same live and from the saved chat: %s", async (_, script, expected) => {
+    const { message, parentSees } = await run(model(script));
+    expect(parentSees).toEqual([expect.stringMatching(expected)]);
+    const saved = await convertMessagesStep([JSON.parse(JSON.stringify(message))]);
+    const replayed = saved.flatMap(m => (m.role === "tool" ? m.content : []));
+    expect(replayed).toMatchObject([{ output: { type: "text", value: parentSees[0] } }]);
   });
 });
 

@@ -211,6 +211,8 @@ describe("taskTool.execute (async generator)", () => {
 });
 
 describe("taskTool.toModelOutput", () => {
+  const NO_SUMMARY = "The subagent ended without a summary. Check its work before relying on it.";
+
   // Only progress was saved, so the helper was stopped. Never call that done.
   it.each([{}, { toolCallCount: 3 }, null, undefined, "text", { final: { 0: "x" } }])(
     "reports a result without a transcript as stopped: %j",
@@ -225,7 +227,7 @@ describe("taskTool.toModelOutput", () => {
     final => {
       expect(taskTool.toModelOutput!({ output: { final } } as never)).toEqual({
         type: "text",
-        value: "Task completed.",
+        value: NO_SUMMARY,
       });
     },
   );
@@ -256,12 +258,12 @@ describe("taskTool.toModelOutput", () => {
     expect(out).toEqual({ type: "text", value: "plain text reply" });
   });
 
-  it("falls back to 'Task completed.' when the last assistant message has no text parts", () => {
+  it("claims neither success nor failure when the last assistant message has no text parts", () => {
     const out = taskTool.toModelOutput!({
       output: {
         final: [{ role: "assistant", content: [{ type: "tool-call", toolName: "bash" }] }],
       },
     } as never);
-    expect(out).toEqual({ type: "text", value: "Task completed." });
+    expect(out).toEqual({ type: "text", value: NO_SUMMARY });
   });
 });
