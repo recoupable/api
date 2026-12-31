@@ -6,6 +6,7 @@ import { sendStreamStart } from "@/app/lib/workflows/sendStreamStart";
 import { sendStreamFinish } from "@/app/lib/workflows/sendStreamFinish";
 import { generateAssistantMessageId } from "@/app/lib/workflows/generateAssistantMessageId";
 import { persistAssistantMessageStep } from "@/app/lib/workflows/persistAssistantMessageStep";
+import { autoCommitChatTurn } from "@/lib/chat/auto-commit/autoCommitChatTurn";
 import { CHAT_AGENT_MAX_ITERATIONS } from "@/lib/chat/const";
 
 vi.mock("@/app/lib/workflows/prepareCatalogSurfaceStep", () => ({
@@ -176,11 +177,10 @@ describe("runAgentWorkflow — per-iteration agent loop", () => {
     expect(runAgentStep).toHaveBeenCalledTimes(1);
   });
 
-  // Persistence lives in the workflow body, mirroring upstream open-agents
-  // (`persistAssistantMessage(options.chatId, pendingAssistantResponse)`).
-  // Persisting per iteration keeps a long turn's transcript live rather than
-  // landing only at the end.
-  it("persists the accumulated assistant message after each iteration", async () => {
+  // Each reply is saved at the start of the next iteration's step, before its
+  // model call, so there is no separate save step (and replay) per iteration.
+  // Only the last reply, which has no next iteration, needs its own step.
+  it("hands each reply to the next iteration to save, and saves the last one itself", async () => {
     queueSteps([
       {
         finishReason: "tool-calls",
@@ -198,17 +198,122 @@ describe("runAgentWorkflow — per-iteration agent loop", () => {
 
     await runAgentWorkflow(baseInput);
 
-    expect(persistAssistantMessageStep).toHaveBeenCalledTimes(2);
-    expect(persistAssistantMessageStep).toHaveBeenNthCalledWith(
-      1,
-      "chat-1",
-      assistantMessage("a1"),
+    const calls = vi.mocked(runAgentStep).mock.calls.map(([input]) => input);
+    expect(calls[0].saveToChatId).toBeUndefined();
+    expect(calls[1].saveToChatId).toBe("chat-1");
+    expect(calls[1].originalMessages).toEqual([assistantMessage("a1")]);
+    expect(persistAssistantMessageStep).toHaveBeenCalledTimes(1);
+    expect(persistAssistantMessageStep).toHaveBeenCalledWith("chat-1", assistantMessage("a2"));
+    expect(vi.mocked(persistAssistantMessageStep).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(sendStreamFinish).mock.invocationCallOrder[0],
     );
-    expect(persistAssistantMessageStep).toHaveBeenNthCalledWith(
-      2,
-      "chat-1",
-      assistantMessage("a2"),
+  });
+
+  // A retried step would save the reply again, over the user's answer.
+  it("saves a reply that waits for the user once, in its own step", async () => {
+    const question = {
+      id: "asst-loop-id",
+      role: "assistant",
+      parts: [{ type: "tool-ask_user_question", toolCallId: "q", state: "input-available" }],
+    };
+    queueSteps([
+      {
+        finishReason: "tool-calls",
+        aborted: false,
+        responseMessage: question,
+        responseMessages: [],
+      },
+    ]);
+
+    await runAgentWorkflow(baseInput);
+
+    expect(persistAssistantMessageStep).toHaveBeenCalledExactlyOnceWith("chat-1", question);
+    expect(vi.mocked(runAgentStep).mock.calls[1][0].saveToChatId).toBeUndefined();
+    expect(vi.mocked(persistAssistantMessageStep).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(runAgentStep).mock.invocationCallOrder[1],
     );
+  });
+
+  it("does not save again when an iteration produced no message", async () => {
+    queueSteps([
+      {
+        finishReason: "tool-calls",
+        aborted: false,
+        responseMessage: assistantMessage("a1"),
+        responseMessages: [],
+      },
+      {
+        finishReason: "tool-calls",
+        aborted: false,
+        responseMessage: undefined,
+        responseMessages: [],
+      },
+    ]);
+
+    await runAgentWorkflow(baseInput);
+
+    expect(vi.mocked(runAgentStep).mock.calls.map(([input]) => input.saveToChatId)).toEqual([
+      undefined,
+      "chat-1",
+      undefined,
+    ]);
+    expect(persistAssistantMessageStep).not.toHaveBeenCalled();
+  });
+
+  it("repeats an iteration that only saved, with the same input and no second save", async () => {
+    const reply = {
+      finishReason: "tool-calls",
+      aborted: false,
+      responseMessage: assistantMessage("a1"),
+      responseMessages: [{ role: "assistant", content: "call-1" }],
+    };
+    const savedOnly = { ...reply, savedOnly: true, responseMessage: undefined };
+    queueSteps([reply, { ...savedOnly, responseMessages: [] }]);
+    vi.mocked(runAgentStep).mockResolvedValue(reply as never);
+
+    await runAgentWorkflow(baseInput);
+
+    const [, saved, repeated] = vi.mocked(runAgentStep).mock.calls.map(([input]) => input);
+    expect(saved.saveToChatId).toBe("chat-1");
+    expect(repeated).toEqual({ ...saved, saveToChatId: undefined });
+    // Saving is not a model call, so it does not use up one of the turn's iterations.
+    expect(runAgentStep).toHaveBeenCalledTimes(CHAT_AGENT_MAX_ITERATIONS + 1);
+  });
+
+  it("rebuilds the full reply from the parts each iteration added", async () => {
+    const part = (text: string) => ({ type: "text", text });
+    const reply = (...parts: unknown[]) => ({ id: "asst-loop-id", role: "assistant", parts });
+    queueSteps([
+      {
+        finishReason: "tool-calls",
+        aborted: false,
+        responseMessage: reply(part("one")),
+        responseMessages: [],
+      },
+      {
+        finishReason: "tool-calls",
+        aborted: false,
+        responseMessage: reply(part("two")),
+        reusedPartCount: 1,
+        responseMessages: [],
+      },
+      {
+        finishReason: "stop",
+        aborted: false,
+        responseMessage: reply(part("three")),
+        reusedPartCount: 2,
+        responseMessages: [],
+      },
+    ]);
+
+    await runAgentWorkflow(baseInput);
+
+    expect(vi.mocked(runAgentStep).mock.calls[2][0].originalMessages).toEqual([
+      reply(part("one"), part("two")),
+    ]);
+    const full = reply(part("one"), part("two"), part("three"));
+    expect(persistAssistantMessageStep).toHaveBeenCalledWith("chat-1", full);
+    expect(vi.mocked(autoCommitChatTurn).mock.calls[0][0].responseMessage).toEqual(full);
   });
 
   it("bounds a runaway tool-call loop at CHAT_AGENT_MAX_ITERATIONS", async () => {
@@ -222,5 +327,6 @@ describe("runAgentWorkflow — per-iteration agent loop", () => {
     await runAgentWorkflow(baseInput);
 
     expect(runAgentStep).toHaveBeenCalledTimes(CHAT_AGENT_MAX_ITERATIONS);
+    expect(persistAssistantMessageStep).toHaveBeenCalledTimes(1);
   });
 });

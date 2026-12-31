@@ -94,7 +94,17 @@ const responseMessageWithMetadata = {
 
 // Test-only substitution at the existing step boundary. Production still uses its legacy helper.
 describe("required adapter at actual workflow persistence call sites", () => {
+  // `runAgentStep` saves the previous reply before it calls the provider, so
+  // the stub does the same through the substituted adapter.
+  const provider = vi.fn();
+  const saveThenCallProvider: typeof runAgentStep = async input => {
+    const previous = input.originalMessages.at(-1);
+    if (input.saveToChatId && previous)
+      await persistAssistantMessageStep(input.saveToChatId, previous);
+    return provider();
+  };
   beforeEach(() => {
+    vi.mocked(runAgentStep).mockImplementation(saveThenCallProvider);
     const writer = createFencedMessageWriter(
       {
         chatId: baseInput.chatId,
@@ -125,14 +135,14 @@ describe("required adapter at actual workflow persistence call sites", () => {
     expect(clearChatActiveStream).toHaveBeenCalledExactlyOnceWith("chat-1", "wrun_from_metadata");
   });
   it("failed iteration persistence prevents the next provider iteration and post-loop effects", async () => {
-    vi.mocked(runAgentStep).mockResolvedValue({
+    provider.mockResolvedValue({
       finishReason: "tool-calls",
       aborted: false,
       responseMessages: [],
       responseMessage: responseMessageWithMetadata,
     });
     await expect(runAgentWorkflow(baseInput)).rejects.toThrow("Required fenced persistence failed");
-    expect(runAgentStep).toHaveBeenCalledTimes(1);
+    expect(provider).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(handleChatCredits).not.toHaveBeenCalled();
     expect(autoCommitChatTurn).not.toHaveBeenCalled();
@@ -146,7 +156,7 @@ describe("required adapter at actual workflow persistence call sites", () => {
           acknowledge = resolve;
         }) as never,
     );
-    vi.mocked(runAgentStep)
+    provider
       .mockResolvedValueOnce({
         finishReason: "tool-calls",
         aborted: false,
@@ -161,10 +171,10 @@ describe("required adapter at actual workflow persistence call sites", () => {
       });
     const running = runAgentWorkflow(baseInput);
     await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
-    expect(runAgentStep).toHaveBeenCalledTimes(1);
+    expect(provider).toHaveBeenCalledTimes(1);
     expect(clearChatActiveStream).not.toHaveBeenCalled();
     acknowledge({ data: { written: true, outcome: "inserted" }, error: null } as never);
     await running;
-    expect(runAgentStep).toHaveBeenCalledTimes(2);
+    expect(provider).toHaveBeenCalledTimes(2);
   });
 });

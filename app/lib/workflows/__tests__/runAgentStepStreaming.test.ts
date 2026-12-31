@@ -28,6 +28,9 @@ vi.mock("workflow", async () => ({
 vi.mock("@/lib/chat/pollWorkflowCancellation", () => ({
   pollWorkflowCancellation: vi.fn(() => ({ stop: vi.fn(), done: Promise.resolve() })),
 }));
+vi.mock("@/lib/chat/getWorkflowRunStatus", () => ({
+  getWorkflowRunStatus: vi.fn(async () => "running"),
+}));
 vi.mock("workflow/api", () => ({
   getRun: vi.fn(() => ({
     get status() {
@@ -83,10 +86,7 @@ describe("runAgentStep — streaming shape (mirrors upstream open-agents)", () =
     expect(written).toEqual(parts);
   });
 
-  // Persistence moved to the workflow body. Keeping it in the step is what
-  // required the outer createUIMessageStream wrapper, and that wrapper is
-  // what dropped every tool call from the transcript (chat#1918).
-  it("does not persist from inside the step", async () => {
+  it("does not save when the workflow has no earlier reply to save", async () => {
     vi.mocked(streamText).mockReturnValue({
       toUIMessageStream: vi.fn(() => (async function* () {})()),
       finishReason: Promise.resolve("stop"),
@@ -97,6 +97,43 @@ describe("runAgentStep — streaming shape (mirrors upstream open-agents)", () =
     await runAgentStep({ ...baseInput, writable: stream } as never);
 
     expect(persistAssistantMessage).not.toHaveBeenCalled();
+  });
+
+  // A crash or retry during the save must have no model call or tool run behind
+  // it to repeat (chat#1918), so the save finishes before the model is called.
+  it("finishes saving the earlier reply before calling the model, and never the new one", async () => {
+    const earlier = { id: "asst", role: "assistant", parts: [{ type: "text", text: "one" }] };
+    const added = { type: "text", text: "two" };
+    let finishSave = () => {};
+    vi.mocked(persistAssistantMessage).mockReturnValueOnce(
+      new Promise<void>(resolve => (finishSave = resolve)),
+    );
+    vi.mocked(streamText).mockReturnValue({
+      toUIMessageStream: (opts: { onFinish: (event: unknown) => void }) =>
+        (async function* () {
+          opts.onFinish({ responseMessage: { ...earlier, parts: [...earlier.parts, added] } });
+        })(),
+      finishReason: Promise.resolve("tool-calls"),
+      response: Promise.resolve({ messages: [] }),
+    } as never);
+    const { stream } = makeWritable();
+
+    const pending = runAgentStep({
+      ...baseInput,
+      originalMessages: [earlier],
+      saveToChatId: "chat-1",
+      writable: stream,
+    } as never);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(persistAssistantMessage).toHaveBeenCalledWith("chat-1", earlier);
+    expect(streamText).not.toHaveBeenCalled();
+    finishSave();
+
+    const result = await pending;
+    expect(streamText).toHaveBeenCalledOnce();
+    expect(persistAssistantMessage).toHaveBeenCalledOnce();
+    expect(result.responseMessage).toEqual({ ...earlier, parts: [added] });
+    expect(result.reusedPartCount).toBe(1);
   });
 
   it("reports aborted and does not rethrow when the stream aborts", async () => {

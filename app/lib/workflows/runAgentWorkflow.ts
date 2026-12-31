@@ -15,6 +15,8 @@ import { sendStreamStart } from "@/app/lib/workflows/sendStreamStart";
 import { sendStreamFinish } from "@/app/lib/workflows/sendStreamFinish";
 import { persistAssistantMessageStep } from "@/app/lib/workflows/persistAssistantMessageStep";
 import { CHAT_AGENT_MAX_ITERATIONS } from "@/lib/chat/const";
+import { hasUnansweredToolCall } from "@/lib/chat/hasUnansweredToolCall";
+import { restoreReusedParts } from "@/lib/chat/restoreReusedParts";
 import { clearChatActiveStream } from "@/lib/chat/clearChatActiveStream";
 import { deleteEphemeralKeyStep } from "@/app/lib/workflows/deleteEphemeralKeyStep";
 import { countToolCallsInMessage } from "@/lib/credits/countToolCallsInMessage";
@@ -233,6 +235,7 @@ export async function runAgentWorkflow(
       else await persistAssistantMessageStep(input.chatId, pendingAssistantResponse);
     }
     let result: Awaited<ReturnType<typeof runAgentStep>> | undefined;
+    let hasUnsavedReply = false;
 
     // The agent loop lives HERE, in the workflow body, with one journaled
     // step per LLM call. It used to live inside `streamText` via
@@ -256,17 +259,34 @@ export async function runAgentWorkflow(
         agentContext: input.agentContext,
         writable,
         assistantMessageId,
+        saveToChatId: hasUnsavedReply ? input.chatId : undefined,
       });
+      // The step only saved the last reply. Make this iteration's call in a fresh one.
+      if (result.savedOnly) {
+        hasUnsavedReply = false;
+        iteration--;
+        continue;
+      }
+      // The step leaves out the parts it was given; put them back first so
+      // everything below sees the whole reply.
+      result.responseMessage = restoreReusedParts(result, pendingAssistantResponse);
 
       // Completed/replayed steps may introduce new tool results or UI companion parts.
       assertNoRetainedFieldModelInput([result.responseMessage, result.responseMessages]);
+      // Persist per iteration so a long turn's transcript stays live rather
+      // than landing only at the end. The stable assistantMessageId makes
+      // each write overwrite the same row. The next iteration's step saves
+      // this reply before its model call; the last one is saved below. A reply
+      // waiting for the user is saved in a step of its own: a retried agent
+      // step would save it again, possibly over the user's answer.
+      hasUnsavedReply = !writer && Boolean(result.responseMessage);
       if (result.responseMessage) {
         pendingAssistantResponse = result.responseMessage;
-        // Persist per iteration so a long turn's transcript stays live rather
-        // than landing only at the end. The stable assistantMessageId makes
-        // each write overwrite the same row.
         if (writer) await persistFencedMessageStep(writer, "assistant", pendingAssistantResponse);
-        else await persistAssistantMessageStep(input.chatId, pendingAssistantResponse);
+        else if (hasUnansweredToolCall(pendingAssistantResponse)) {
+          await persistAssistantMessageStep(input.chatId, pendingAssistantResponse);
+          hasUnsavedReply = false;
+        }
       }
       modelMessages.push(...result.responseMessages);
 
@@ -274,6 +294,7 @@ export async function runAgentWorkflow(
       // other finish reason — and any user stop — ends it.
       if (result.aborted || result.finishReason !== "tool-calls") break;
     }
+    if (hasUnsavedReply) await persistAssistantMessageStep(input.chatId, pendingAssistantResponse);
 
     console.log("[runAgentWorkflow] finish", { finishReason: result?.finishReason });
 
@@ -282,10 +303,9 @@ export async function runAgentWorkflow(
       streamFinished = true;
     }
 
-    // The assistant message is persisted per iteration inside `runAgentStep`,
-    // so it's not written here. We still use the accumulated message to
-    // charge the account for this turn: atomic wallet debit + audit row via
-    // the `deduct_credits_with_audit` Postgres function (`handleChatCredits`
+    // The assistant message is already persisted by this point. We still use
+    // it to charge the account for this turn: atomic wallet debit + audit row
+    // via the `deduct_credits_with_audit` Postgres function (`handleChatCredits`
     // → `recordCreditDeduction`).
     //
     // `pendingAssistantResponse.metadata` carries the totals for the WHOLE

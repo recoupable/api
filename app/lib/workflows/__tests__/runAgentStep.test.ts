@@ -25,6 +25,7 @@ vi.mock("workflow", () => ({
   })),
 }));
 
+vi.mock("@/lib/chat/persistAssistantMessage", () => ({ persistAssistantMessage: vi.fn() }));
 vi.mock("@/lib/chat/pollWorkflowCancellation", () => ({
   pollWorkflowCancellation: vi.fn(() => ({
     stop: vi.fn(),

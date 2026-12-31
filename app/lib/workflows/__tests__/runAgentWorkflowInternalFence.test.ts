@@ -210,6 +210,21 @@ it("required assistant failure stops the next provider iteration", async () => {
   expect(autoCommitChatTurn).not.toHaveBeenCalled();
   expect(actions()).not.toContain("release");
 });
+it("persists every fenced iteration itself and never asks the agent step to save", async () => {
+  vi.mocked(runAgentStep).mockResolvedValueOnce({
+    finishReason: "tool-calls",
+    aborted: false,
+    responseMessages: [],
+    responseMessage: responseMessageWithMetadata,
+  });
+  await runAgentWorkflow(fencedInput());
+  expect(actions()).toEqual(["bind", "write", "write", "write", "release"]);
+  expect(vi.mocked(runAgentStep).mock.calls.map(([input]) => input.saveToChatId)).toEqual([
+    undefined,
+    undefined,
+  ]);
+  expect(persistAssistantMessageStep).not.toHaveBeenCalled();
+});
 it("new turn replaces both historical assistant id and pending object", async () => {
   const invocation = fencedInput() as unknown as { input: typeof baseInput };
   invocation.input.messages.push({
