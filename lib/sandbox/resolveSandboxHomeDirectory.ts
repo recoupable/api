@@ -19,9 +19,8 @@ export async function resolveSandboxHomeDirectory(sandbox: Sandbox): Promise<str
     HOME_RESOLUTION_TIMEOUT_MS,
   );
   if (result.exitCode === null) {
-    console.error(
-      `[resolveSandboxHomeDirectory] Could not read $HOME; using ${DEFAULT_HOME_DIRECTORY}: ${result.stderr}`,
-    );
+    // `stderr` can quote the sandbox's reply, so it stays out of the logs.
+    console.error(`[sandbox] Could not read $HOME; using ${DEFAULT_HOME_DIRECTORY}`);
   }
   const homeDirectory = result.success ? result.stdout.trim() : "";
   return homeDirectory || DEFAULT_HOME_DIRECTORY;

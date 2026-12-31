@@ -23,14 +23,14 @@ export async function findSkillFile(sandbox: Sandbox, skillDir: string): Promise
     await sandbox.access(uppercase);
     return uppercase;
   } catch (error) {
-    logSandboxReadFailure(uppercase, error);
+    logSandboxReadFailure("access", error);
     // try lowercase
   }
   try {
     await sandbox.access(lowercase);
     return lowercase;
   } catch (error) {
-    logSandboxReadFailure(lowercase, error);
+    logSandboxReadFailure("access", error);
     return null;
   }
 }

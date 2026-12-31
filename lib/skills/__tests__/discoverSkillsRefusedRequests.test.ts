@@ -82,7 +82,9 @@ describe("discoverSkills when the sandbox refuses requests", () => {
     expect(sent).toEqual(requests);
     expect(new Set(sent).size).toBe(sent.length);
     expect(error).toHaveBeenCalled();
-    expect(error.mock.calls[0]![0]).toContain("Status code 429 is not ok (Retry-After: 60)");
+    expect(error.mock.calls[0]).toEqual([
+      `[sandbox] Read failed: operation=${refusedOp} status=429 retry_after=60`,
+    ]);
   });
 
   it("still finds skill.md when only the SKILL.md check was refused", async () => {
@@ -100,8 +102,7 @@ describe("discoverSkills when the sandbox refuses requests", () => {
       },
     );
     expect(await discover(sandbox)).toEqual(["same/SKILL.md"]);
-    expect(error).toHaveBeenCalledTimes(1);
-    expect(error.mock.calls[0]![0]).toContain(`${ROOT}/a/SKILL.md: Status code 503 is not ok`);
+    expect(error.mock.calls).toEqual([["[sandbox] Read failed: operation=readFile status=503"]]);
   });
 
   it("logs a failure that has no HTTP status, such as a sandbox that stopped", async () => {
@@ -110,7 +111,7 @@ describe("discoverSkills when the sandbox refuses requests", () => {
     });
     expect(await discover(sandbox)).toEqual([]);
     expect(sent).toEqual(["stat", "readdir"]);
-    expect(error.mock.calls).toEqual([[`[sandbox] Could not read ${ROOT}: Sandbox is stopped`]]);
+    expect(error.mock.calls).toEqual([["[sandbox] Read failed: operation=readdir status=none"]]);
   });
 
   it("stays quiet about folders that have no skill file", async () => {

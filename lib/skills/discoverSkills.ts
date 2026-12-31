@@ -42,7 +42,7 @@ export async function discoverSkills(
       const stat = await sandbox.stat(dir);
       if (!stat.isDirectory()) continue;
     } catch (error) {
-      logSandboxReadFailure(dir, error);
+      logSandboxReadFailure("stat", error);
       continue; // directory doesn't exist
     }
 
@@ -50,7 +50,7 @@ export async function discoverSkills(
     try {
       entries = await sandbox.readdir(dir, { withFileTypes: true });
     } catch (error) {
-      logSandboxReadFailure(dir, error);
+      logSandboxReadFailure("readdir", error);
       continue;
     }
 
@@ -65,7 +65,7 @@ export async function discoverSkills(
       try {
         content = await sandbox.readFile(skillFile, "utf-8");
       } catch (error) {
-        logSandboxReadFailure(skillFile, error);
+        logSandboxReadFailure("readFile", error);
         continue;
       }
 
