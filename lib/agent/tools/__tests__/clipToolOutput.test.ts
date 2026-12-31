@@ -14,7 +14,7 @@ it("cuts the longest text and keeps the other fields", () => {
   const clipped = clipToolOutput(output, 1_000) as typeof output;
   expect(clipped).toMatchObject({ success: true, path: "a.ts", truncated: true });
   expect(clipped.content.length).toBeGreaterThan(800);
-  expect(size(clipped)).toBeLessThanOrEqual(1_000);
+  expect(size(clipped)).toBeLessThanOrEqual(1_030);
 });
 
 it.each([
@@ -24,7 +24,9 @@ it.each([
   { stdout: "😀".repeat(1_000) },
   "\\".repeat(5_000),
 ])("always fits, and stays valid text (%#)", output => {
-  const clipped = clipToolOutput(output, 1_000);
-  expect(size(clipped)).toBeLessThanOrEqual(1_000);
-  expect(JSON.stringify(clipped)).not.toMatch(/\\ud[89a-f]/i);
+  for (const max of [0, 1, 29, 31, 100, 999, 1_000]) {
+    const clipped = clipToolOutput(output, max);
+    expect(size(clipped)).toBeLessThanOrEqual(max + 30);
+    expect(JSON.stringify(clipped)).not.toMatch(/\\ud[89a-f]/i);
+  }
 });

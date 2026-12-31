@@ -43,6 +43,21 @@ it("converts stopped, failed, open and malformed saved helper calls", async () =
   expect(await convertMessagesStep(open)).toEqual(await convertToModelMessages(open));
 });
 
+it("keeps every saved helper call when a turn is resumed, so the turn limit still counts them", async () => {
+  const states = [
+    { state: "output-available", output: { final: [] } },
+    { state: "output-available", preliminary: true, output: {} },
+    { state: "output-error", errorText: "x" },
+    { state: "input-available" },
+  ];
+  const parts = states.map((state, i) => ({ ...part("task", state), toolCallId: `t${i}` }));
+  const resumed = chat(...parts).slice(0, 2);
+  const converted = await convertMessagesStep(resumed);
+  const calls = converted.flatMap(m => (m.role === "assistant" ? (m.content as object[]) : []));
+  expect(calls).toHaveLength(4);
+  expect(calls).toEqual(calls.map(() => expect.objectContaining({ toolName: "task" })));
+});
+
 // `ask_user_question` also defines `toModelOutput`; passing it here would change old prompts.
 it("converts every other tool exactly as before", async () => {
   const outputs = {

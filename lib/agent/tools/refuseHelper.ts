@@ -11,6 +11,7 @@ const startedFrom = new WeakMap<ModelMessage[], number>();
  * Decide whether a `task` helper may start, and count it if so.
  *
  * @param opts.messages - The parent prompt this `task` call answers.
+ * @param opts.task - Short description the parent gave the helper.
  * @param opts.instructions - What the parent asked the helper to do.
  * @param opts.attempt - Which attempt of the durable step this is, from 1.
  * @param opts.remainingMs - Time left for helpers in this durable step.
@@ -18,6 +19,7 @@ const startedFrom = new WeakMap<ModelMessage[], number>();
  */
 export function refuseHelper(opts: {
   messages: ModelMessage[];
+  task: string;
   instructions: string;
   attempt: number;
   remainingMs: number;
@@ -30,8 +32,8 @@ export function refuseHelper(opts: {
     return "Not started: this step is being retried and an earlier try may already have run a subagent. Check the current state of the files, then do the remaining work yourself.";
   if (opts.remainingMs <= 0)
     return "Not started: this step has no time left for a subagent. Do this work yourself.";
-  if (opts.instructions.length > HELPER_LIMITS.instructionChars)
-    return `Not started: instructions are limited to ${HELPER_LIMITS.instructionChars} characters. Save long material to a file and give its path.`;
+  if (opts.task.length + opts.instructions.length > HELPER_LIMITS.requestChars)
+    return `Not started: task and instructions are limited to ${HELPER_LIMITS.requestChars} characters together. Save long material to a file and give its path.`;
 
   const started = startedFrom.get(messages) ?? 0;
   if (started >= HELPER_LIMITS.atOnce)

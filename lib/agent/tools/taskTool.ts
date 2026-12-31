@@ -116,7 +116,7 @@ IMPORTANT:
     const startedAt = Date.now();
     const { attempt, stepStartedAt } = getStepMetadata();
     const remainingMs = +stepStartedAt + HELPER_LIMITS.stepMs - startedAt;
-    const refusal = refuseHelper({ messages, instructions, attempt, remainingMs });
+    const refusal = refuseHelper({ messages, task, instructions, attempt, remainingMs });
     if (refusal) {
       yield { final: [{ role: "assistant", content: refusal }], toolCallCount: 0, startedAt };
       return;
@@ -163,6 +163,9 @@ IMPORTANT:
           ({ steps }) =>
             steps.reduce((sum, step) => sum + (step.usage.totalTokens ?? 0), 0) >=
             HELPER_LIMITS.tokens,
+          ({ steps }) =>
+            steps.reduce((sum, step) => sum + step.toolCalls.length, 0) >=
+            HELPER_LIMITS.toolCallsAsked,
         ],
         experimental_context,
         abortSignal: signal,
@@ -228,7 +231,9 @@ IMPORTANT:
           : finishReason === "tool-calls"
             ? steps >= SUBAGENT_STEP_LIMIT
               ? `it reached its limit of ${SUBAGENT_STEP_LIMIT} steps`
-              : "it reached its token limit"
+              : toolCallCount >= HELPER_LIMITS.toolCallsAsked
+                ? "it asked for too many tool calls"
+                : "it reached its token limit"
             : undefined;
     const lastText = getLastAssistantText(final);
     if (stopReason || !lastText) {

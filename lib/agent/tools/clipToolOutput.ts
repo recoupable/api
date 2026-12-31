@@ -1,5 +1,6 @@
 /**
- * Shorten a tool result so its JSON form is at most `maxChars` characters.
+ * Shorten a tool result so its JSON form holds at most `maxChars` characters of
+ * output, plus at most 30 more marking it as shortened.
  *
  * The longest text field is cut first, which keeps the shape of `bash` and
  * `read` results. A result that is still too long becomes its own JSON text,
@@ -17,12 +18,9 @@ export function clipToolOutput(output: unknown, maxChars: number): unknown {
     const [longest] = Object.entries(output)
       .filter((entry): entry is [string, string] => typeof entry[1] === "string")
       .sort((a, b) => b[1].length - a[1].length);
-    const keep = (longest?.[1].length ?? 0) - excess - ',"truncated":true'.length;
+    const keep = (longest?.[1].length ?? 0) - excess;
     if (longest && keep > 0)
       return { ...output, [longest[0]]: cut(longest[1], keep), truncated: true };
   }
-  return {
-    truncated: true,
-    output: cut(json, Math.floor(maxChars / 2) - '{"truncated":true,"output":""}'.length),
-  };
+  return { truncated: true, output: cut(json, Math.floor(maxChars / 2)) };
 }

@@ -80,9 +80,13 @@ async function run(
     stop?: AbortSignal;
     messages?: ModelMessage[];
     instructions?: string;
+    task?: string;
   } = {},
 ) {
-  const task = { call: "task", input: { task: "t", instructions: opts.instructions ?? "do it" } };
+  const task = {
+    call: "task",
+    input: { task: opts.task ?? "t", instructions: opts.instructions ?? "do it" },
+  };
   const signal = opts.stop ?? new AbortController().signal;
   const result = streamText({
     model: model(() => Array.from({ length: opts.helpers ?? 1 }, () => task)),
@@ -192,13 +196,36 @@ describe("task limits: each gives the parent a normal result", () => {
     expect(parentSees[0]).toMatch(/being retried/);
   });
 
-  it("does not start a helper late in the durable step or with oversized instructions", async () => {
+  // Counted in UTF-16 units, so each emoji below is at least 2.
+  it.each([
+    ["plain text", "x"],
+    ["emoji", "😀"],
+    ["joined emoji", "👩‍👩‍👧‍👦"],
+    ["rare characters", "𠮷"],
+    ["half an emoji", "\ud83d"],
+    ["accents", "é"],
+  ])("limits task and instructions together: %s", async (_, unit) => {
+    const max = shipped.requestChars;
+    const over = unit.repeat(Math.floor(max / unit.length) + 1);
+    const half = unit.repeat(Math.floor(max / 2 / unit.length) + 1);
     const helper = model(() => [{ text: "ok" }]);
-    const long = await run(helper, { instructions: "x".repeat(shipped.instructionChars + 1) });
+    for (const input of [
+      { task: over },
+      { instructions: over },
+      { task: half, instructions: half },
+      { task: "x".repeat(max), instructions: "y" },
+    ])
+      expect((await run(helper, input)).parentSees[0]).toMatch(/limited to 50000/);
+    expect(helper.doStreamCalls).toHaveLength(0);
+    const fits = unit.repeat(Math.floor((max - 1) / unit.length));
+    expect((await run(helper, { task: fits, instructions: "y" })).parentSees).toEqual(["ok"]);
+  });
+
+  it("does not start a helper late in the durable step", async () => {
+    const helper = model(() => [{ text: "ok" }]);
     step.stepStartedAt = new Date(Date.now() - shipped.stepMs);
     const late = await run(helper);
     expect(helper.doStreamCalls).toHaveLength(0);
-    expect(long.parentSees[0]).toMatch(/limited to 50000/);
     expect(late.parentSees[0]).toMatch(/no time left/);
   });
 
@@ -223,6 +250,14 @@ describe("task limits: each gives the parent a normal result", () => {
     const { parentSees } = await run(helper);
     expect(helper.doStreamCalls).toHaveLength(3);
     expect(parentSees[0]).toMatch(/token limit/);
+  });
+
+  it("starts no model call after too many tool calls were asked for", async () => {
+    const helper = model(() => Array.from({ length: 200 }, () => ({ call: "bash" })));
+    const { parentSees } = await run(helper);
+    expect(helper.doStreamCalls).toHaveLength(3);
+    expect(exec).toHaveBeenCalledTimes(24);
+    expect(parentSees[0]).toMatch(/asked for too many tool calls/);
   });
 
   it("caps output tokens per call and reports a cut-off reply", async () => {
