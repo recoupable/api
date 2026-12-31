@@ -1,5 +1,6 @@
 import * as path from "path";
 import type { Sandbox } from "@/lib/sandbox/interface";
+import { logSandboxReadFailure } from "@/lib/sandbox/logSandboxReadFailure";
 
 /**
  * Locate the SKILL.md file inside a candidate skill directory. Prefers
@@ -21,13 +22,15 @@ export async function findSkillFile(sandbox: Sandbox, skillDir: string): Promise
   try {
     await sandbox.access(uppercase);
     return uppercase;
-  } catch {
+  } catch (error) {
+    logSandboxReadFailure("access", error);
     // try lowercase
   }
   try {
     await sandbox.access(lowercase);
     return lowercase;
-  } catch {
+  } catch (error) {
+    logSandboxReadFailure("access", error);
     return null;
   }
 }
