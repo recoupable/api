@@ -39,6 +39,7 @@ export default mergeConfig(
       },
     ],
     test: {
+      pool: "forks",
       include: [resolve(root, "scripts/application-proof/sql-bridge/*.integration.test.ts")],
       fileParallelism: false,
     },
