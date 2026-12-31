@@ -21,6 +21,8 @@ const existing = Array.from({ length: 50 }, (_, index) => `Existing ${index}`);
 let rows: Row[];
 let calls: string[];
 let rowLimit: number;
+let checkRows: number[];
+let checkResult: (() => unknown) | undefined;
 let sampleResult: { data: Row[] | null; error: unknown } | undefined;
 let batchResult: ((matched: Row[]) => unknown) | undefined;
 
@@ -31,13 +33,19 @@ const cut = (matched: Row[]) =>
     account_artist_ids: account.account_artist_ids.slice(0, rowLimit),
   }));
 
+/** The check found every name; accounts changed before the batches ran. */
+const allFound = (names: string[]) => () => ({ data: names.map(name => ({ name })), error: null });
+const failed = () => ({ data: null, error: { message: "down" } });
+
 describe("getPreferredArtistAccountIds", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => {});
     rows = existing.map(name => row(name));
     calls = [];
+    checkRows = [];
     batchResult = undefined;
+    checkResult = undefined;
     sampleResult = undefined;
     rowLimit = 1000;
 
@@ -47,6 +55,15 @@ describe("getPreferredArtistAccountIds", () => {
           calls.push("sample");
           return sampleResult ?? { data: rows.slice(0, Math.min(rowCount, rowLimit)), error: null };
         },
+        in: (_column: string, names: string[]) => ({
+          limit: async (rowCount: number) => {
+            calls.push(`check of ${names.length}`);
+            const matched = rows.filter(account => names.includes(account.name));
+            const data = cut(matched).slice(0, rowCount);
+            if (!checkResult) checkRows.push(data.length);
+            return checkResult?.() ?? { data: data.map(({ name }) => ({ name })), error: null };
+          },
+        }),
         ilike: async (_column: string, name: string) => {
           calls.push(name);
           return { data: cut(rows.filter(account => matches(account, name))), error: null };
@@ -71,7 +88,7 @@ describe("getPreferredArtistAccountIds", () => {
 
     const result = await getPreferredArtistAccountIds(existing);
 
-    expect(calls).toEqual(["sample", "batch of 25", "batch of 25"]);
+    expect(calls).toEqual(["check of 50", "sample", "batch of 25", "batch of 25"]);
     expect([...result.keys()]).toEqual(existing.map(name => name.toLowerCase()));
     expect(result.get("existing 0")).toBe("id:Existing 0");
     expect(result.get("existing 3")).toBe("linked");
@@ -85,6 +102,7 @@ describe("getPreferredArtistAccountIds", () => {
 
   it("looks up only the ambiguous names alone when every artist exists", async () => {
     rows.push(row("Twin"), row("TWIN"), row("Linked", ["one", "two"]), row("Abba"));
+    checkResult = allFound(["Twin", "Abba", "ABBA", "Linked", ...existing]);
 
     const result = await getPreferredArtistAccountIds([
       ...["Twin", "Abba", "ABBA", "Linked"],
@@ -92,7 +110,7 @@ describe("getPreferredArtistAccountIds", () => {
     ]);
 
     expect(calls).toEqual([
-      ...["sample", "batch of 25", "batch of 25", "batch of 4"],
+      ...["check of 54", "sample", "batch of 25", "batch of 25", "batch of 4"],
       ...["Twin", "Abba", "ABBA", "Linked"],
     ]);
     expect(result.get("abba")).toBe("id:Abba");
@@ -108,7 +126,7 @@ describe("getPreferredArtistAccountIds", () => {
 
     const result = await getPreferredArtistAccountIds(existing);
 
-    expect(calls).toEqual(["sample", "batch of 25", "batch of 25", "Existing 3"]);
+    expect(calls).toEqual(["check of 50", "sample", "batch of 25", "batch of 25", "Existing 3"]);
     expect(result.get("existing 3")).toBe("newest");
   });
 
@@ -121,17 +139,22 @@ describe("getPreferredArtistAccountIds", () => {
       (name: string) => [...existing, name],
       ["sample", "batch of 25", "batch of 25", "batch of 1"],
     ],
-  ])("looks up every name alone when the %s one is missing", async (_place, list, reads) => {
-    const names = list("New");
+  ])(
+    "looks up every name alone when the %s one disappears after the check",
+    async (_place, list, reads) => {
+      const names = list("New");
+      checkResult = allFound(names);
 
-    const result = await getPreferredArtistAccountIds(names);
+      const result = await getPreferredArtistAccountIds(names);
 
-    expect(calls).toEqual([
-      ...reads,
-      ...names.flatMap(name => (name === "New" ? ["New", "insert New"] : [name])),
-    ]);
-    expect(result.size).toBe(51);
-  });
+      expect(calls).toEqual([
+        "check of 51",
+        ...reads,
+        ...names.flatMap(name => (name === "New" ? ["New", "insert New"] : [name])),
+      ]);
+      expect(result.size).toBe(51);
+    },
+  );
 
   it("sends no batch when a name cannot be quoted safely", async () => {
     await getPreferredArtistAccountIds([...existing, 'Say "Hi"']);
@@ -171,6 +194,7 @@ describe("getPreferredArtistAccountIds", () => {
       rows = [...names.map(name => row(name)), ...padding];
       rows.splice(limit, 0, twin);
       rowLimit = limit;
+      checkResult = allFound(names);
 
       const result = await getPreferredArtistAccountIds(names);
 
@@ -182,10 +206,11 @@ describe("getPreferredArtistAccountIds", () => {
   it("does not trust a single link when the server limit could be one row", async () => {
     rows = [row("Existing 0", ["one", "two"])];
     rowLimit = 1;
+    checkResult = allFound(existing.slice(0, 25));
 
     await getPreferredArtistAccountIds(existing.slice(0, 25));
 
-    expect(calls.slice(0, 2)).toEqual(["sample", "Existing 0"]);
+    expect(calls.slice(0, 3)).toEqual(["check of 25", "sample", "Existing 0"]);
   });
 
   it.each([
@@ -197,7 +222,7 @@ describe("getPreferredArtistAccountIds", () => {
 
     const result = await getPreferredArtistAccountIds(existing);
 
-    expect(calls).toEqual(["sample", ...existing]);
+    expect(calls).toEqual(["check of 50", "sample", ...existing]);
     expect(result.size).toBe(50);
   });
 
@@ -208,7 +233,7 @@ describe("getPreferredArtistAccountIds", () => {
 
     await getPreferredArtistAccountIds(existing);
 
-    expect(calls).toEqual(["sample", "batch of 25", "batch of 25", ...existing]);
+    expect(calls).toEqual(["check of 50", "sample", "batch of 25", "batch of 25", ...existing]);
   });
 
   it.each([
@@ -220,8 +245,157 @@ describe("getPreferredArtistAccountIds", () => {
 
     const result = await getPreferredArtistAccountIds(existing);
 
-    expect(calls).toEqual(["sample", "batch of 25", ...existing]);
+    expect(calls).toEqual(["check of 50", "sample", "batch of 25", ...existing]);
     expect(result.size).toBe(50);
     expect(insertAccount).not.toHaveBeenCalled();
+  });
+
+  describe("checking that every artist exists", () => {
+    const known = (count: number) => Array.from({ length: count }, (_, index) => `Known ${index}`);
+
+    /** Runs the import, then again with the check failing, which leaves only single lookups. */
+    const expectSameChoicesAlone = async (names: string[]) => {
+      const checked = await getPreferredArtistAccountIds(names);
+      const checkedCalls = calls;
+      calls = [];
+      checkResult = failed;
+      const alone = await getPreferredArtistAccountIds(names);
+
+      expect(calls.slice(1)).toEqual(names);
+      expect([...checked]).toEqual([...alone]);
+      expect(insertAccount).not.toHaveBeenCalled();
+      return checkedCalls;
+    };
+
+    it("checks every name before the first batch", async () => {
+      const names = known(150);
+      rows = names.map(name => row(name));
+
+      await getPreferredArtistAccountIds(names);
+
+      const batches = Array(6).fill("batch of 25");
+      expect(calls).toEqual(["check of 100", "check of 50", "sample", ...batches]);
+    });
+
+    it.each([
+      [0, ["check of 100"]],
+      [99, ["check of 100"]],
+      [100, ["check of 100", "check of 50"]],
+      [149, ["check of 100", "check of 50"]],
+    ])("sends no batch when name %i is missing", async (missing, checks) => {
+      const names = known(150);
+      rows = names.filter((_, index) => index !== missing).map(name => row(name));
+
+      await getPreferredArtistAccountIds(names);
+
+      const lookups = names.flatMap((name, index) =>
+        index === missing ? [name, `insert ${name}`] : [name],
+      );
+      expect(calls).toEqual([...checks, ...lookups]);
+    });
+
+    it.each([
+      ["leaves it out", undefined],
+      ["ignores case", allFound(existing.with(7, "EXISTING 7"))],
+    ])("sends no batch for a name stored in another case if the server %s", async (_how, check) => {
+      rows[7] = row("EXISTING 7");
+      checkResult = check;
+
+      const result = await getPreferredArtistAccountIds(existing);
+
+      expect(calls).toEqual(["check of 50", ...existing]);
+      expect(result.get("existing 7")).toBe("id:EXISTING 7");
+    });
+
+    it.each([
+      ["fails", failed],
+      ["fails but returns rows", () => ({ ...allFound(existing)(), error: { message: "down" } })],
+      [
+        "throws",
+        () => {
+          throw new TypeError("fetch failed");
+        },
+      ],
+    ])("sends no batch when the check %s", async (_reason, response) => {
+      checkResult = response;
+
+      const result = await getPreferredArtistAccountIds(existing);
+
+      expect(calls).toEqual(["check of 50", ...existing]);
+      expect(result.size).toBe(50);
+    });
+
+    it.each(['Say "Hi"', "A\\B", "A_B", "x\u0001y", "x".repeat(4000)])(
+      "sends no check when a name is unsafe or too long: %j",
+      async name => {
+        rows.push(row(name));
+
+        await getPreferredArtistAccountIds([...existing, name]);
+
+        expect(calls).toEqual([...existing, name]);
+      },
+    );
+
+    it("keeps each check short enough for a URL", async () => {
+      const names = known(60).map(name => name + "\u65e5".repeat(30));
+      rows = names.map(name => row(name));
+
+      await getPreferredArtistAccountIds(names);
+
+      const encoded = new URLSearchParams({ "": `"${names[59]}",` }).toString().length;
+      const sizes = calls.filter(call => call.startsWith("check")).map(call => +call.slice(9));
+      expect(sizes.reduce((sum, size) => sum + size)).toBe(60);
+      expect(Math.max(...sizes) * encoded).toBeLessThan(4100);
+      expect(calls).toContain("batch of 25");
+    });
+
+    it("still batches the most rows usable batches can return in one check", async () => {
+      // Ten long names fill the first check, so the second starts partway through a batch.
+      const names = [...known(10).map(name => name + "x".repeat(382)), ...known(100)];
+      rows = names.map(name => row(name));
+      for (let start = 0; start < names.length; start += 25) {
+        const twin = names[start || 10];
+        const spare = 99 - names.slice(start, start + 25).length;
+        for (let copy = 0; copy < spare; copy++)
+          rows.push({ ...row(twin, [`${twin} link ${copy}`]), id: `${twin} ${copy}` });
+      }
+
+      const checkedCalls = await expectSameChoicesAlone(names);
+
+      expect(checkRows).toEqual([10, 485]);
+      expect(checkedCalls).toEqual([
+        ...["check of 10", "check of 100", "sample"],
+        ...[...Array(4).fill("batch of 25"), "batch of 10"],
+        ...[names[10], names[25], names[50], names[75], names[100]],
+      ]);
+    });
+
+    it.each([
+      ["our own row limit", Infinity, 500],
+      ["the server's row limit", 40, 40],
+    ])("sends no batch when %s hides a name", async (_whose, limit, rowsRead) => {
+      const copies = Array.from({ length: 500 }, (_, copy) => ({
+        ...row("Existing 0", [`link ${copy}`]),
+        id: `copy ${copy}`,
+      }));
+      rows.unshift(...copies);
+      rowLimit = limit;
+
+      const checkedCalls = await expectSameChoicesAlone(existing);
+
+      expect(checkedCalls).toEqual(["check of 50", ...existing]);
+      expect(checkRows).toEqual([rowsRead]);
+    });
+
+    it("never chooses the account itself", async () => {
+      const other = row("EXISTING 3");
+      other.account_artist_ids = [{ artist_id: "newer", updated_at: "2026-03-01" }];
+      rows.push(other);
+
+      const result = await getPreferredArtistAccountIds(existing);
+
+      expect(calls).toEqual(["check of 50", "sample", "batch of 25", "batch of 25", "Existing 3"]);
+      expect(result.get("existing 3")).toBe("newer");
+    });
   });
 });

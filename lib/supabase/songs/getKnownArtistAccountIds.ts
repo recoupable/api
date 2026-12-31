@@ -6,6 +6,16 @@ const BATCH_SIZE = 25;
 /** Rows to sample to learn how many the server will return. Well above a normal batch result. */
 const SAMPLE_SIZE = 100;
 
+/** Most names, and most encoded characters, in one existence check. Keeps its URL short. */
+const CHECK_SIZE = 100;
+const CHECK_LENGTH = 4000;
+
+/**
+ * Most rows one check reads. Every usable batch has fewer than SAMPLE_SIZE rows, and a check's
+ * names span at most one batch more than fits evenly, so no usable import reaches this.
+ */
+const CHECK_ROWS = (CHECK_SIZE / BATCH_SIZE + 1) * SAMPLE_SIZE;
+
 /** Characters `ilike` treats as a pattern, so the name can match unrelated accounts. */
 const PATTERN = /[%_*\\]/;
 
@@ -18,6 +28,9 @@ const UNSAFE_TO_QUOTE = /["\p{C}]/u;
  * looks up each name immediately before creating it. Skipping only some of those
  * lookups would bring overlapping imports to the same new artist closer together,
  * and both could then create it.
+ *
+ * A cheap exact-name check comes first, because the batches are expensive and are
+ * wasted if a name turns out to be missing. It only decides whether to run them.
  *
  * Existing names whose answer could depend on order or on another name are left
  * out for the caller to look up alone: duplicated accounts, several artist links,
@@ -39,6 +52,8 @@ export async function getKnownArtistAccountIds(names: string[]): Promise<Map<str
   const namesByKey = groupByLooseKey(names, name => name);
 
   try {
+    if (!(await allExistExactly(names))) return none;
+
     // The server may cut off rows at a limit we don't know, which would hide duplicates.
     // It returned this many accounts here, so any shorter response is complete.
     const sample = await supabase.from("accounts").select("id").limit(SAMPLE_SIZE);
@@ -79,6 +94,51 @@ export async function getKnownArtistAccountIds(names: string[]): Promise<Map<str
   }
 
   return known;
+}
+
+/**
+ * Whether every name is stored exactly as given. Only names the server returned count,
+ * so a cut-off response can hide a name but never make a missing one look present.
+ */
+async function allExistExactly(names: string[]): Promise<boolean> {
+  const chunks = chunkForUrl(names);
+  if (!chunks) return false;
+
+  for (const chunk of chunks) {
+    const { data, error } = await supabase
+      .from("accounts")
+      .select("name")
+      .in("name", chunk)
+      .limit(CHECK_ROWS);
+    if (error || !data) return false;
+
+    const found = new Set(data.map(account => account.name));
+    if (!chunk.every(name => found.has(name))) return false;
+  }
+
+  return true;
+}
+
+/** Splits names by count and encoded length, or returns null if one name is too long. */
+function chunkForUrl(names: string[]): string[][] | null {
+  const chunks: string[][] = [];
+  let used = 0;
+
+  for (const name of names) {
+    const length = new URLSearchParams({ "": `"${name}",` }).toString().length;
+    if (length > CHECK_LENGTH) return null;
+
+    const current = chunks.at(-1);
+    if (current && current.length < CHECK_SIZE && used + length <= CHECK_LENGTH) {
+      current.push(name);
+      used += length;
+    } else {
+      chunks.push([name]);
+      used = length;
+    }
+  }
+
+  return chunks;
 }
 
 /** Ignores case and accents. Looser than Postgres case folding, so no match is missed. */
