@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearLifecycleRunIdIfOwned } from "@/app/workflows/clearLifecycleRunIdIfOwned";
 import { evaluateSandboxLifecycle } from "@/lib/sandbox/evaluateSandboxLifecycle";
 import { runKick } from "@/lib/sandbox/runKick";
 
@@ -6,6 +7,7 @@ import { runKick } from "@/lib/sandbox/runKick";
 const world = vi.hoisted(() => ({
   row: {} as Record<string, unknown>,
   stream: null as string | null,
+  startedRunId: null as string | null,
   log: [] as string[],
   calls: 0,
   interruptAt: -1,
@@ -20,8 +22,9 @@ const beforeCall = async () => {
 
 vi.mock("@/app/workflows/sandboxLifecycleWorkflow", () => ({ sandboxLifecycleWorkflow: vi.fn() }));
 vi.mock("workflow/api", () => ({
-  start: async () => {
+  start: async (_workflow: unknown, [, , runId]: [string, string, string]) => {
     await beforeCall();
+    world.startedRunId = runId;
     world.log.push("started");
     return { runId: "wrun" };
   },
@@ -83,6 +86,21 @@ const archive = async () => {
   });
 };
 
+/** An overdue session whose lease belongs to `current`. The interrupt runs before call number `at`. */
+function reset(at: number) {
+  Object.assign(world, { stream: null, startedRunId: null, log: [], calls: 0, interruptAt: at });
+  world.row = {
+    id: "s",
+    status: "running",
+    lifecycle_state: "active",
+    lifecycle_run_id: "current",
+    sandbox_state: { type: "vercel", sandboxName: "box" },
+    sandbox_expires_at: null,
+    hibernate_after: new Date(0).toISOString(),
+    last_activity_at: new Date(0).toISOString(),
+  };
+}
+
 /** Runs `actor` once per call it makes, letting `other` in before that call. */
 async function atEveryCall(
   actor: () => Promise<unknown>,
@@ -90,17 +108,7 @@ async function atEveryCall(
   check: (log: string[], at: number) => void,
 ) {
   for (let at = 0; at < 20; at++) {
-    Object.assign(world, { stream: null, log: [], calls: 0, interruptAt: at });
-    world.row = {
-      id: "s",
-      status: "running",
-      lifecycle_state: "active",
-      lifecycle_run_id: "current",
-      sandbox_state: { type: "vercel", sandboxName: "box" },
-      sandbox_expires_at: null,
-      hibernate_after: new Date(0).toISOString(),
-      last_activity_at: new Date(0).toISOString(),
-    };
+    reset(at);
     world.interrupt = async () => void (await other());
     await actor();
     if (!world.log.includes("interrupt")) return expect(at).toBeGreaterThan(3);
@@ -131,6 +139,22 @@ describe("lifecycle runs interleaved at every database and sandbox call", () => 
     atEveryCall(kick, kick, (log, at) => {
       if (at === 1 || at === 2) exactlyOneActs(log);
     }));
+
+  // The current run can end without pausing, for example after a failed session read.
+  it("keeps a replacement run's lease when it takes over while the current run releases", async () => {
+    for (const at of [0, 1]) {
+      reset(at);
+      world.interrupt = kick;
+      await clearLifecycleRunIdIfOwned("s", "current");
+      if (!world.log.includes("interrupt")) await kick();
+
+      expect(world.row.lifecycle_run_id).toBe(world.startedRunId);
+      expect(await evaluateSandboxLifecycle("s", "sandbox-created", world.startedRunId!)).toEqual({
+        action: "hibernated",
+      });
+      expect(world.log.filter(entry => entry === "stopped")).toHaveLength(1);
+    }
+  });
 
   // A turn that starts once the stop request is on its way cannot be seen in time.
   it("does not pause when a turn starts at any point before the stop request itself", () =>
