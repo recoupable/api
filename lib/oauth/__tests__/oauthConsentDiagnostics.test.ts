@@ -329,6 +329,9 @@ it("keeps co-requested limited scope descriptions distinct in selected consent",
 });
 
 it.each([
+  ["https://claude.ai/api/mcp/auth_callback", "Claude"],
+  ["https://claude.ai.evil.example/api/mcp/auth_callback", null],
+  ["https://www.perplexity.ai/rest/connections/oauth_callback", "Perplexity"],
   ["https://chatgpt.com/connector_platform_oauth_redirect", "ChatGPT"],
   ["https://chatgpt.com/connector/oauth/abc-123", "ChatGPT"],
   ["https://chatgpt.com.example.org/connector/oauth/abc", null],
@@ -348,4 +351,38 @@ it.each([
   expect((await f.request({ decision: "approve" }, "?display=destination", false)).status).toBe(
     401,
   );
+});
+
+it.each([
+  ["grokbot", "Grokbot"],
+  ["grokbuild", "Grok Build"],
+  ["Muse", "Muse"],
+  ["opencode", "OpenCode"],
+  ["Hermes Agent", "Hermes"],
+  ["openclaw", "OpenClaw"],
+  ["Claude Code", "Claude Code"],
+  ["Codex CLI", "Codex"],
+])("marks local %s as self-reported", async (clientName, destination) => {
+  const f = fixture();
+  Object.assign(f.details.params, { redirect_uri: "http://127.0.0.1:4400/callback" });
+  f.provider.Client.find.mockResolvedValue({ clientName });
+  expect((await f.request(undefined, "?display=destination", false)).body).toEqual({
+    destination,
+    local: true,
+  });
+  expect(f.resolveIdentity).not.toHaveBeenCalled();
+  expect(f.provider.interactionResult).not.toHaveBeenCalled();
+});
+
+it.each([
+  "https://example.org/callback",
+  "http://localhost:8888@evil.com/callback",
+  "http://localhost:4444/callback",
+])("never echoes an arbitrary client name for %s", async redirect_uri => {
+  const f = fixture();
+  Object.assign(f.details.params, { redirect_uri });
+  f.provider.Client.find.mockResolvedValue({ clientName: "Claude support team" });
+  expect((await f.request(undefined, "?display=destination", false)).body).toEqual({
+    destination: null,
+  });
 });

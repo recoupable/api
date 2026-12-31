@@ -8,6 +8,7 @@ import { resolveSelectedContext } from "./resolveSelectedContext";
 import { listOAuthWorkspaces } from "./listOAuthWorkspaces";
 import { createOAuthConsentTickets } from "./createOAuthConsentTickets";
 import { readOAuthConsentBody } from "./readOAuthConsentBody";
+import { getConsentDestination } from "./getConsentDestination";
 import { getOAuthConsentRequest } from "./getOAuthConsentRequest";
 import { setOAuthConsentCors } from "./setOAuthConsentCors";
 import { approveOAuthInteraction } from "./approveOAuthInteraction";
@@ -58,13 +59,7 @@ export function createOAuthConsentHandler(options: {
         new URL(req.url ?? "", config.resource).search === "?display=destination" &&
         !req.headers.authorization
       ) {
-        const redirect = details.params.redirect_uri;
-        const chatGPT =
-          typeof redirect === "string" &&
-          /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]+)$/.test(
-            redirect,
-          );
-        reply(200, { destination: chatGPT ? "ChatGPT" : null });
+        reply(200, await getConsentDestination(details.params, provider));
         return;
       }
       const bearer = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "");
