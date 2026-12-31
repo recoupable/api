@@ -5,7 +5,9 @@ import { readIngestionCompletion } from "./readIngestionCompletion";
 import { readIngestionManifest } from "./readIngestionManifest";
 import { writeIngestionArtifact } from "./writeIngestionArtifact";
 import { getIngestionEngineVersion } from "./getIngestionEngineVersion";
-import { INGESTION_MAX_BYTES } from "./const";
+import { reviewIngestionMapping } from "./mapping/reviewIngestionMapping";
+import { readReviewedSource } from "./mapping/readReviewedSource";
+import { resolveIngestionSource } from "./resolveIngestionSource";
 import type { GoldArtifact, IngestionDependencies, IngestionManifest } from "./types";
 
 /** Shared HTTP/MCP operations. All storage and destination calls use an authenticated scope. */
@@ -21,6 +23,15 @@ export async function processIngestionOperation(
     if ((await deps.authorize(actor, args.organization_id)) !== scope)
       throw new Error("Scope changed");
   };
+  const context = {
+    actor,
+    scope,
+    store: deps.store,
+    acquire: deps.acquire,
+    recheck,
+    authorizeAcceptance: deps.authorizeMappingAcceptance,
+  };
+  if (args.action === "mapping") return reviewIngestionMapping(args.request, context);
   if (args.action === "datasets" || args.action === "imports" || args.action === "records") {
     const { action, organization_id: _organization, ...query } = args;
     const result = await deps.catalog(actor, scope.split("/")[1], action, query);
@@ -40,20 +51,9 @@ export async function processIngestionOperation(
     let saved = await deps.store.read(`${prefix}/manifest.json`);
     if (!saved) {
       const source =
-        args.source.kind === "inline"
-          ? {
-              bytes: Buffer.from(args.source.content_base64, "base64"),
-              format: args.source.format,
-              filename: args.source.filename,
-            }
-          : await deps.acquire(scope, args.source.connector_id);
-      if (!source.bytes.length || source.bytes.length > INGESTION_MAX_BYTES)
-        throw new Error("Source size limit");
-      if (
-        args.source.kind === "inline" &&
-        Buffer.from(source.bytes).toString("base64") !== args.source.content_base64
-      )
-        throw new Error("Invalid base64");
+        args.source.kind === "reviewed"
+          ? await readReviewedSource(context, args.source.run_id, args.contract)
+          : await resolveIngestionSource(args.source, scope, deps.acquire);
       const digest = hashIngestionBytes(source.bytes);
       const bronzeKey = `${scope}/originals/${digest}`;
       await recheck();
@@ -68,10 +68,7 @@ export async function processIngestionOperation(
         filename: source.filename,
         bronze_key: bronzeKey,
         bronze_sha256: digest,
-        source:
-          args.source.kind === "inline"
-            ? { kind: "inline" }
-            : { kind: "connector", connector_id: args.source.connector_id },
+        source: args.source.kind === "inline" ? { kind: "inline" } : args.source,
         contract: args.contract,
         created_at: new Date().toISOString(),
       };

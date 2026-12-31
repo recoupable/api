@@ -11,3 +11,9 @@ export type {
   PipelineResult,
   SourceRow,
 } from "./types";
+export { mappingRequestSchema, mappingTargetSchema } from "./mapping/mappingRequestSchema";
+export { inspectIngestionSource } from "./mapping/inspectIngestionSource";
+export { reviewIngestionMapping, type MappingResponse } from "./mapping/reviewIngestionMapping";
+export type { MappingContext } from "./mapping/mappingRecords";
+export type { MappingRequest, MappingTarget } from "./mapping/mappingRequestSchema";
+export type { ArtifactStore } from "./types";

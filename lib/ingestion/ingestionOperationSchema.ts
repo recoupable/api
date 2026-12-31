@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { ingestionContractSchema } from "./ingestionContractSchema";
-import { ingestionFormatSchema } from "./ingestionFormatSchema";
-const key = z
-  .string()
-  .min(1)
-  .max(128)
-  .regex(/^[A-Za-z0-9._:-]+$/);
+import {
+  ingestionKeySchema as key,
+  ingestionSourceSchema,
+  reviewedSourceSchema,
+} from "./ingestionSourceSchema";
+import { mappingRequestSchema } from "./mapping/mappingRequestSchema";
+
 export const ingestionOperationSchema = z.discriminatedUnion("action", [
   z
     .strictObject({
@@ -14,21 +15,17 @@ export const ingestionOperationSchema = z.discriminatedUnion("action", [
       dataset_id: z.uuid().optional(),
       idempotency_key: key,
       source: z.discriminatedUnion("kind", [
-        z.strictObject({
-          kind: z.literal("inline"),
-          filename: z.string().min(1).max(200),
-          format: ingestionFormatSchema,
-          content_base64: z
-            .string()
-            .min(4)
-            .max(2796204)
-            .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
-        }),
-        z.strictObject({ kind: z.literal("connector"), connector_id: key }),
+        ...ingestionSourceSchema.options,
+        reviewedSourceSchema,
       ]),
       contract: ingestionContractSchema,
     })
     .refine(v => !v.dataset_id || !!v.organization_id, "Datasets require an organization"),
+  z.strictObject({
+    action: z.literal("mapping"),
+    organization_id: z.uuid().optional(),
+    request: mappingRequestSchema,
+  }),
   z.strictObject({
     action: z.literal("datasets"),
     organization_id: z.uuid(),

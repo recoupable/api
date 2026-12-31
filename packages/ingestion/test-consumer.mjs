@@ -41,16 +41,25 @@ try {
       `Unexpected hosted dependency: ${name}`,
     );
   }
-  await copyFile(
-    join(consumer, "node_modules/@recoupable/ingestion/examples/standalone.mjs"),
-    join(consumer, "example.mjs"),
-  );
-  execFileSync(process.execPath, ["example.mjs"], { cwd: consumer, stdio: "inherit" });
+  const examples = ["standalone.mjs", "review.mjs", "royalty.mjs"];
+  for (const example of ["review-context.mjs", ...examples]) {
+    await copyFile(
+      join(consumer, "node_modules/@recoupable/ingestion/examples", example),
+      join(consumer, example),
+    );
+  }
+  for (const example of examples) {
+    execFileSync(process.execPath, [example], { cwd: consumer, stdio: "inherit" });
+  }
 
   await writeFile(
     join(consumer, "types.mts"),
     `
-    import { ingestionContractSchema, runIngestionPipeline, type IngestionReader, type PipelineResult } from "@recoupable/ingestion";
+    import { ingestionContractSchema, mappingRequestSchema, reviewIngestionMapping, runIngestionPipeline, type IngestionReader, type PipelineResult, type MappingContext } from "@recoupable/ingestion";
+    declare const host: MappingContext;
+    const inspection = await reviewIngestionMapping({ operation: "inspect", source: { kind: "job", job_id: "0".repeat(64) } }, host);
+    const headings: string[] = inspection.tables[0].headers;
+    mappingRequestSchema.parse({ operation: "propose", source_id: inspection.source_id, target: { version: "1", fields: [{name:"v",type:"string"}] } });
     const contract = ingestionContractSchema.parse({ version: "example", fields: [{ name: "v", source: "v", type: "string" }] });
     const reader: IngestionReader = { id: "fixture", version: "1", read: () => [{ source_row: 1, values: {v: "ok"} }] };
     const result: PipelineResult = await runIngestionPipeline(new Uint8Array([1]), reader, contract);

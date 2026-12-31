@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { ingestionManifestSchema } from "./ingestionManifestSchema";
+import type { MappingContext } from "./mapping/mappingRecords";
 import type {
   IngestionContract,
   IngestionFormat,
@@ -54,11 +55,20 @@ export interface ArtifactStore {
 export type IngestionManifest = z.infer<typeof ingestionManifestSchema>;
 export interface IngestionDependencies {
   store: ArtifactStore;
+  authorizeMappingAcceptance?: MappingContext["authorizeAcceptance"];
   authorize(actor: string, organization?: string): Promise<string>;
   limit(
     actor: string,
     scope: string,
-    action: "create" | "read" | "artifact" | "deliver" | "datasets" | "imports" | "records",
+    action:
+      | "create"
+      | "read"
+      | "artifact"
+      | "deliver"
+      | "datasets"
+      | "imports"
+      | "records"
+      | "mapping",
   ): Promise<void>;
   catalog(
     actor: string,
