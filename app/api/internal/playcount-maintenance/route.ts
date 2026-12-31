@@ -7,11 +7,11 @@ export const revalidate = 0;
 
 /**
  * GET /api/internal/playcount-maintenance — Vercel Cron entrypoint that
- * drains the Songstats backfill queue (budget-gated) and re-runs due monthly
- * snapshots. Cron-only (CRON_SECRET bearer).
+ * dispatches one backfill batch and up to one due monthly snapshot when
+ * explicitly enabled. Cron-only (CRON_SECRET bearer).
  *
  * @param request - The incoming Next.js request.
- * @returns A NextResponse with the started run ids.
+ * @returns Dispatch counts and backfill run ID, or a non-success response when paused or blocked.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return playcountMaintenanceHandler(request);

@@ -9,11 +9,10 @@ import { pickCanonicalSnapshot } from "@/lib/research/playcounts/pickCanonicalSn
 import { sameScope } from "@/lib/research/playcounts/sameScope";
 import { isReusableSnapshotState } from "@/lib/research/playcounts/isReusableSnapshotState";
 import { deletePlaycountSnapshot } from "@/lib/supabase/playcount_snapshots/deletePlaycountSnapshot";
+import { estimateSnapshotCostUsd } from "@/lib/research/playcounts/estimateSnapshotCostUsd";
 import { getMonthlySpendUsd } from "@/lib/research/playcounts/getMonthlySpendUsd";
 import { CreateSnapshotBody } from "@/lib/research/playcounts/validateCreateSnapshotRequest";
 
-/** Actor pricing: ~$3 per 1k album URLs. */
-const COST_PER_ALBUM_USD = 0.003;
 const DEFAULT_MONTHLY_CAP_USD = 25;
 /**
  * Play counts do not move meaningfully inside an hour, so an identical capture
@@ -58,10 +57,10 @@ export async function createSnapshot(params: {
   const snapshots = await selectPlaycountSnapshots({
     account: params.accountId,
     createdAfter: lookbackStart.toISOString(),
+    requireComplete: true,
   });
 
-  const spentUsd = getMonthlySpendUsd(snapshots, monthStart);
-  const estimatedCostUsd = Number((albumIds.length * COST_PER_ALBUM_USD).toFixed(4));
+  const estimatedCostUsd = estimateSnapshotCostUsd(albumIds.length);
 
   // Hand back an identical recent capture rather than scraping the same albums
   // twice.
@@ -75,7 +74,7 @@ export async function createSnapshot(params: {
   });
   if (reusable) return buildReusedSnapshotResult(reusable);
   const capUsd = Number(process.env.SNAPSHOT_MONTHLY_CAP_USD) || DEFAULT_MONTHLY_CAP_USD;
-  if (spentUsd + estimatedCostUsd > capUsd) {
+  if (getMonthlySpendUsd(snapshots, monthStart).plus(estimatedCostUsd).gt(capUsd)) {
     return { error: "Per-organization monthly snapshot cap reached", status: 429 };
   }
 

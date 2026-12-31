@@ -57,6 +57,13 @@ describe("selectPlaycountSnapshots", () => {
     );
   });
 
+  it("rejects a limit on a read used for complete totals", async () => {
+    await expect(selectPlaycountSnapshots({ limit: 5, requireComplete: true })).rejects.toThrow(
+      /limit/i,
+    );
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
   it("applies limit with a stable id tie-break for limited newest-first reads", async () => {
     const rows = [{ id: "snap_9" }];
     const builder = mockBuilder({ data: rows, error: null });

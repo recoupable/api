@@ -13,8 +13,10 @@ const BATCH_SIZE = 25;
  * retries them immediately rather than waiting on stale-reclaim. Otherwise it
  * drains until the queue has no claimable `pending` rows. Every backfill
  * converts into permanent owned data (fetch-once).
+ *
+ * Scheduled recovery claims at most one batch. On-demand jobs keep draining.
  */
-export async function songstatsBackfillWorkflow() {
+export async function songstatsBackfillWorkflow(trigger?: "scheduled") {
   "use workflow";
 
   let backfilled = 0;
@@ -39,6 +41,7 @@ export async function songstatsBackfillWorkflow() {
       if (result.ok) backfilled += 1;
       else terminal += 1;
     }
+    if (trigger === "scheduled") break;
   }
 
   console.log(

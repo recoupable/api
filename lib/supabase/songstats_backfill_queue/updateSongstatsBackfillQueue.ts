@@ -41,15 +41,20 @@ const STALE_IN_PROGRESS_MS = 60 * 60 * 1000; // 1 hour
 export async function reclaimStaleSongstatsBackfillRows(): Promise<number> {
   const staleBefore = new Date(Date.now() - STALE_IN_PROGRESS_MS).toISOString();
 
-  const { data, error } = await supabase
+  // Request only the affected count. Some PostgREST versions reapply the OR to
+  // the returned projection, where the filter columns are missing or already changed.
+  const { count, error } = await supabase
     .from("songstats_backfill_queue")
-    .update({ status: "pending" })
-    .or(`status.eq.failed,and(status.eq.in_progress,updated_at.lt.${staleBefore})`)
-    .select("id");
+    .update({ status: "pending" }, { count: "exact" })
+    .or(`status.eq.failed,and(status.eq.in_progress,updated_at.lt.${staleBefore})`);
 
   if (error) {
     throw new Error(`Failed to reclaim stale songstats backfill rows: ${error.message}`);
   }
 
-  return data?.length ?? 0;
+  if (count === null || !Number.isSafeInteger(count) || count < 0) {
+    throw new Error("Missing or invalid songstats backfill reclaim count");
+  }
+
+  return count;
 }
