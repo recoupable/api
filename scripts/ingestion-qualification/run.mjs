@@ -1,15 +1,14 @@
 import { check } from "./check.mjs";
 import { connectIngestionMcp } from "./connectIngestionMcp.mjs";
+import { parseQualificationArguments } from "./parseQualificationArguments.mjs";
 import { qualifyRoyalty } from "./qualifyRoyalty.mjs";
 import { qualifyWorkbook } from "./qualifyWorkbook.ts";
 import { requestIngestionHttp } from "./requestIngestionHttp.mjs";
 import { resolvePreview } from "./resolvePreview.mjs";
 
 async function main() {
-  const [mode, deployment, commit] = process.argv.slice(2);
-  check(
-    ["check", "run", "royalty"].includes(mode) && deployment && commit,
-    "Usage: node scripts/ingestion-qualification/run.mjs <check|run|royalty> <deployment ID> <commit SHA>",
+  const { mode, deployment, commit, recoveryJob } = parseQualificationArguments(
+    process.argv.slice(2),
   );
   const origin = resolvePreview(deployment, commit);
   const previewHeaders = {};
@@ -49,7 +48,7 @@ async function main() {
     const nonmember = await connectIngestionMcp(origin, previewHeaders, outsider, query);
     try {
       await member.read({ action: "datasets", limit: 1 });
-      await nonmember.expectDenied({ action: "datasets", limit: 1 });
+      await nonmember.expectUnavailable({ action: "datasets", limit: 1 });
       if (mode === "royalty") {
         await qualifyRoyalty({
           deployment,
@@ -60,13 +59,14 @@ async function main() {
           http,
           readMcp: member.read,
           outsider,
-          expectDenied: nonmember.expectDenied,
+          expectDenied: nonmember.expectUnavailable,
         });
         return;
       }
-      for (const state of ["ready", "held"]) {
+      for (const state of mode === "recover" ? ["ready"] : ["ready", "held"]) {
         await qualifyWorkbook({
           state,
+          recoveryJob,
           deployment,
           commit,
           organization,
@@ -75,7 +75,8 @@ async function main() {
           outsider,
           http,
           readMcp: member.read,
-          expectDenied: nonmember.expectDenied,
+          expectDenied: nonmember.expectUnavailable,
+          expectUnavailable: member.expectUnavailable,
         });
       }
     } finally {

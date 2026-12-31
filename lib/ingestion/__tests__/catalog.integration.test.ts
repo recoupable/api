@@ -16,8 +16,9 @@ suite("real shared-database ingestion lifecycle", () => {
   beforeAll(async () => {
     if (!socket || !/\/recoup-ingestion-[A-Za-z0-9_-]+$/.test(socket))
       throw new Error("Disposable ingestion test socket required");
-    admin = new Client({ host: socket, port: 55489, database: "postgres" });
-    gateway = new Client({ host: socket, port: 55489, database: "postgres" });
+    const port = Number(process.env.INGESTION_CATALOG_TEST_PORT ?? 55489);
+    admin = new Client({ host: socket, port, database: "postgres" });
+    gateway = new Client({ host: socket, port, database: "postgres" });
     await admin.connect();
     await admin.query("INSERT INTO public.accounts(id) SELECT unnest($1::uuid[])", [
       [actor, org, other],

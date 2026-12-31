@@ -154,6 +154,24 @@ describe("organization ingestion catalog", () => {
     );
     expect(h.catalog).not.toHaveBeenCalled();
   });
+  it("validates the completion marker before acknowledging a retried worker", async () => {
+    const h = harness();
+    const job = await processIngestionOperation(actor, create, h.deps);
+    const run = () => executeIngestionJob(actor, organization, job.job_id, h.deps);
+    await run();
+    const key = `organization/${organization}/${job.job_id}/result.json`;
+    const marker = h.objects.get(key)!;
+    h.catalog.mockClear();
+    await run();
+    expect(h.objects.get(key)).toBe(marker);
+    const receipt = JSON.parse(Buffer.from(marker).toString());
+    for (const invalid of ["{", JSON.stringify({ ...receipt, job_id: "f".repeat(64) })]) {
+      h.objects.set(key, Buffer.from(invalid));
+      await expect(run()).rejects.toThrow("Invalid ingestion completion");
+      expect(Buffer.from(h.objects.get(key)!).toString()).toBe(invalid);
+    }
+    expect(h.catalog).not.toHaveBeenCalled();
+  });
   it.each([
     { file: "result", token: '\"expected\":\"', error: "Invalid ingestion completion" },
     { file: "manifest", token: '\"filename\":\"', error: "Invalid ingestion manifest" },

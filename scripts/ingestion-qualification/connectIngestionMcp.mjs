@@ -23,18 +23,18 @@ export async function connectIngestionMcp(origin, previewHeaders, key, query) {
       );
       return JSON.parse(result.content[0].text);
     },
-    async expectDenied(args) {
+    async expectUnavailable(args) {
       const result = await call(args);
       check(
         result.isError === true && result.content[0]?.type === "text",
-        "Expected standard MCP to deny the nonmember",
+        "MCP unexpectedly returned an unavailable operation",
       );
       const error = JSON.parse(result.content[0].text);
       check(
         error.success === false &&
           error.message ===
             "Ingestion operation unavailable. Check authentication, workspace access and operation arguments.",
-        "Unexpected nonmember MCP response",
+        "Unexpected MCP error response",
       );
     },
     close: () => client.close(),

@@ -1,5 +1,6 @@
 import { hashIngestionValue } from "./hashIngestionValue";
 import { readIngestionManifest } from "./readIngestionManifest";
+import { readIngestionCompletion } from "./readIngestionCompletion";
 import { runIngestionPipeline } from "./runIngestionPipeline";
 import { hashIngestionBytes } from "./hashIngestionBytes";
 import { writeIngestionArtifact } from "./writeIngestionArtifact";
@@ -17,7 +18,11 @@ export async function executeIngestionJob(
   const scope = await deps.authorize(actor, organization);
   const manifest = await readIngestionManifest(deps.store, scope, jobId);
   const prefix = `${scope}/${jobId}`;
-  if (await deps.store.read(`${prefix}/result.json`)) return;
+  const marker = await deps.store.read(`${prefix}/result.json`);
+  if (marker) {
+    readIngestionCompletion(marker, manifest);
+    return;
+  }
   if (organization) await deps.catalog(actor, scope.split("/")[1], "register", { manifest });
   if (manifest.engine_version !== getIngestionEngineVersion(manifest.contract))
     throw new Error("Engine version unavailable");
