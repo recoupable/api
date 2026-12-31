@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe("selectChatsWithSessions", () => {
-  it("queries chats joined with sessions, filtered by account_ids, ordered by updated_at desc", async () => {
+  it("queries chats joined with sessions, ordered by updated_at desc", async () => {
     const rows = [
       {
         id: "chat-1",
@@ -45,7 +45,7 @@ describe("selectChatsWithSessions", () => {
     ];
     orderMock.mockResolvedValueOnce({ data: rows, error: null });
 
-    const result = await selectChatsWithSessions({ accountIds: ["acc-1", "acc-2"] });
+    const result = await selectChatsWithSessions({});
 
     expect(fromMock).toHaveBeenCalledWith("chats");
     expect(selectMock).toHaveBeenCalledTimes(1);
@@ -59,7 +59,7 @@ describe("selectChatsWithSessions", () => {
     expect(String(selectArg)).toContain("chat_messages!inner");
 
     expect(neqMock).toHaveBeenCalledWith("session.status", "archived");
-    expect(inMock).toHaveBeenCalledWith("session.account_id", ["acc-1", "acc-2"]);
+    expect(inMock).not.toHaveBeenCalled();
     expect(eqMock).not.toHaveBeenCalled();
     expect(orderMock).toHaveBeenCalledWith("updated_at", { ascending: false });
     expect(result).toEqual(rows);
@@ -76,18 +76,6 @@ describe("selectChatsWithSessions", () => {
 
     const selectArg = String(selectMock.mock.calls[0]?.[0]);
     expect(selectArg).toContain("chat_messages!inner");
-  });
-
-  it("composes accountIds + artistAccountId — both filters applied", async () => {
-    orderMock.mockResolvedValueOnce({ data: [], error: null });
-
-    await selectChatsWithSessions({
-      accountIds: ["acc-1"],
-      artistAccountId: "artist-9",
-    });
-
-    expect(inMock).toHaveBeenCalledWith("session.account_id", ["acc-1"]);
-    expect(eqMock).toHaveBeenCalledWith("session.artist_id", "artist-9");
   });
 
   it("applies the artist filter alone (admin scope + artist)", async () => {
@@ -128,7 +116,7 @@ describe("selectChatsWithSessions", () => {
   it("returns null on supabase error", async () => {
     orderMock.mockResolvedValueOnce({ data: null, error: { message: "boom" } });
 
-    const result = await selectChatsWithSessions({ accountIds: ["acc-1"] });
+    const result = await selectChatsWithSessions({});
 
     expect(result).toBeNull();
   });
@@ -136,7 +124,7 @@ describe("selectChatsWithSessions", () => {
   it("returns [] when supabase returns no data and no error", async () => {
     orderMock.mockResolvedValueOnce({ data: null, error: null });
 
-    const result = await selectChatsWithSessions({ accountIds: ["acc-1"] });
+    const result = await selectChatsWithSessions({});
 
     expect(result).toEqual([]);
   });

@@ -9,6 +9,7 @@ import { restoreActiveLifecycleState } from "@/lib/sandbox/restoreActiveLifecycl
 import { wasLifecycleTimingExtended } from "@/lib/sandbox/wasLifecycleTimingExtended";
 import { selectSessions } from "@/lib/supabase/sessions/selectSessions";
 import { updateSession } from "@/lib/supabase/sessions/updateSession";
+import { updateSessionWhere } from "@/lib/supabase/sessions/updateSessionWhere";
 import type { SandboxState } from "@/lib/sandbox/factory";
 import type {
   SandboxLifecycleEvaluationResult,
@@ -24,8 +25,9 @@ import type { Json } from "@/types/database.types";
  *
  * Returns:
  *   - `skipped` with a reason — workflow re-evaluates on the next
- *     iteration (for `not-due-yet`) or terminates (for terminal
- *     reasons like `session-not-found`)
+ *     iteration (for `not-due-yet` and `active-workflow`) or
+ *     terminates (for terminal reasons like `session-not-found`, or
+ *     `run-replaced` when `runId` no longer holds the lease)
  *   - `hibernated` — sandbox was stopped, session row updated
  *   - `failed` — an error occurred mid-evaluation; row's
  *     `lifecycle_state` is set to `"failed"` for self-healing on
@@ -34,6 +36,7 @@ import type { Json } from "@/types/database.types";
 export async function evaluateSandboxLifecycle(
   sessionId: string,
   reason: SandboxLifecycleReason,
+  runId: string,
 ): Promise<SandboxLifecycleEvaluationResult> {
   const rows = await selectSessions({ id: sessionId });
   if (!rows) return { action: "failed", reason: "session-query-failed" };
@@ -60,9 +63,16 @@ export async function evaluateSandboxLifecycle(
     return { action: "skipped", reason: "active-workflow" };
   }
 
-  try {
-    await updateSession(sessionId, { lifecycle_state: "hibernating", lifecycle_error: null });
+  // Only the run that still holds the lease may pause. Outside the `try` so a
+  // failed write retries the step instead of marking the session failed.
+  const claimed = await updateSessionWhere(
+    sessionId,
+    { lifecycle_run_id: runId },
+    { lifecycle_state: "hibernating", lifecycle_error: null },
+  );
+  if (!claimed) return { action: "skipped", reason: "run-replaced" };
 
+  try {
     const sandbox = await connectSandbox(sandboxState as unknown as SandboxState);
 
     if (await hasActiveStreamForSession(sessionId)) {
