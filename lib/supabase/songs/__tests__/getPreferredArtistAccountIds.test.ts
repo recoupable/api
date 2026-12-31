@@ -55,8 +55,9 @@ describe("getPreferredArtistAccountIds", () => {
           calls.push("sample");
           return sampleResult ?? { data: rows.slice(0, Math.min(rowCount, rowLimit)), error: null };
         },
-        in: (_column: string, names: string[]) => ({
+        in: (column: string, names: string[]) => ({
           limit: async (rowCount: number) => {
+            expect.soft(column).toBe("name");
             calls.push(`check of ${names.length}`);
             const matched = rows.filter(account => names.includes(account.name));
             const data = cut(matched).slice(0, rowCount);
