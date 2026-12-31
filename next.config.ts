@@ -3,12 +3,13 @@ import { withWorkflow } from "workflow/next";
 
 const nextConfig: NextConfig = {
   // OAuth model class names are persistent storage keys; bundling renames them.
-  serverExternalPackages: ["oidc-provider"],
+  serverExternalPackages: ["oidc-provider", "quickjs-emscripten"],
   env: {
     RESOURCE_WALLET_ADDRESS: process.env.RESOURCE_WALLET_ADDRESS,
   },
   outputFileTracingIncludes: {
     "/mcp": ["./.mcp-skills/generated/**/*"],
+    "/mcp/code": ["./.mcp-skills/generated/**/*"],
     "/mcp/staff": ["./.mcp-skills/generated/**/*"],
   },
   experimental: {
