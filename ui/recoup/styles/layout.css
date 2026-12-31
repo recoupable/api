@@ -1,12 +1,3 @@
-/* A fullscreen host can overlay its navigation even when the iframe reports no notch. */
-:root[data-platform="mobile"] {
-  --mobile-header: 6.75rem;
-}
-@media (max-width: 640px) and (hover: none) {
-  :root:not([data-platform="desktop"]) {
-    --mobile-header: 6.75rem;
-  }
-}
 :root:is([data-display-mode="inline"], [data-display-mode="pip"]) {
   --mobile-header: 0px;
 }

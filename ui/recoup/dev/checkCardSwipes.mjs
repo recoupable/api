@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkFilmLaunch } from "./checkFilmLaunch.mjs";
 import { landscape } from "./mobileLayout.mjs";
 import { resizeHost } from "./resizeHost.mjs";
 import { waitForCard } from "./waitForCard.mjs";
@@ -61,8 +62,7 @@ export async function checkCardSwipes(app, rotateDuringSwipe = false) {
     await checkSwipe(gesture, -1, "film");
     await checkSwipe(gesture, -1, "format");
     await checkSwipe(gesture, 1, "film");
-    await app.locator('[data-id="film"]').tap();
-    await page.locator("#received").filter({ hasText: "recoup-music-video" }).waitFor();
+    await checkFilmLaunch(app, card => card.tap());
   } finally {
     await session.detach();
   }

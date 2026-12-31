@@ -2,7 +2,7 @@ import { portrait } from "./mobileLayout.mjs";
 
 // A laptop with a fine primary pointer can still receive touch gestures.
 function emulateHybridPointer() {
-  Object.defineProperty(navigator, "maxTouchPoints", { value: 1 });
+  // Keep the browser's native touch count so the fine-pointer case exercises any-pointer.
   const media = window.matchMedia.bind(window);
   window.matchMedia = query => {
     if (query.includes("any-pointer")) return media("all");

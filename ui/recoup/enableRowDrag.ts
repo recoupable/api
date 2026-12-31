@@ -37,7 +37,6 @@ function suppressDragClick(row: HTMLElement, drag: Drag) {
     drag.moved = false;
   };
   row.addEventListener("click", suppress, true);
-  row.addEventListener("dragstart", event => event.preventDefault());
 }
 
 /** Mouse dragging is explicit. The browser handles touch panning. */
@@ -55,5 +54,6 @@ export function enableRowDrag(row: HTMLElement, recycle: () => void) {
   row.addEventListener("pointerup", end);
   row.addEventListener("pointercancel", end);
   row.addEventListener("lostpointercapture", end);
+  row.addEventListener("dragstart", event => event.preventDefault());
   suppressDragClick(row, drag);
 }

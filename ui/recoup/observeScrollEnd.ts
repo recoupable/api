@@ -37,51 +37,22 @@ function watchMomentum(row: HTMLElement, onEnd: () => void) {
   };
 }
 
-type Contact = { active: boolean; resized: boolean };
-
-function trackContact(row: HTMLElement, contact: Contact, press: () => void, release: () => void) {
-  const begin = () => {
-    contact.active = true;
-    press();
-  };
-  const finish = (event: TouchEvent) => {
-    if (event.touches?.length || !contact.active) return;
-    contact.active = false;
-    release();
-  };
-  row.addEventListener("touchstart", begin, { passive: true });
-  row.addEventListener("touchend", finish);
-  row.addEventListener("touchcancel", finish);
-}
-
-function settleRotation(row: HTMLElement, contact: Contact, onEnd: () => void) {
-  contact.resized = false;
-  onEnd();
-  // Let the new card position reach the compositor before restoring native snap.
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      if (!contact.resized) row.style.scrollSnapType = "";
-    }),
-  );
-}
-
-/** Return a resize hook so the old snap target cannot override the new selection. */
+/** Pause during touch contact, when even native scrollend can be premature. */
 export function observeScrollEnd(row: HTMLElement, onEnd: () => void) {
-  const contact = { active: false, resized: false };
   const fallback = "onscrollend" in window ? undefined : watchMomentum(row, onEnd);
-  const release = () => {
-    if (contact.resized) settleRotation(row, contact, onEnd);
-    else fallback?.start();
-  };
-  trackContact(row, contact, () => fallback?.stop(), release);
   const settle = fallback?.start ?? onEnd;
+  let paused = false;
   const onScroll = () => {
-    if (!contact.active) settle();
+    if (!paused) settle();
   };
   row.addEventListener(fallback ? "scroll" : "scrollend", onScroll, { passive: true });
-  return () => {
-    if (!contact.active) return;
-    contact.resized = true;
-    row.style.scrollSnapType = "none";
+  const pause = () => {
+    paused = true;
+    fallback?.stop();
   };
+  const resume = ({ settled }: { settled: boolean }) => {
+    paused = false;
+    if (!settled) fallback?.start();
+  };
+  return { pause, resume, isPaused: () => paused };
 }

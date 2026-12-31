@@ -32,11 +32,6 @@
 .experience-row::-webkit-scrollbar {
   display: none;
 }
-@media (hover: hover) and (pointer: fine) {
-  .experience-row.has-more:not(.touch-scroll) {
-    mask-image: linear-gradient(to right, black 0%, black 88%, transparent 100%);
-  }
-}
 .experience-row.dragging {
   cursor: grabbing;
   scroll-snap-type: none;

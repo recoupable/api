@@ -1,34 +1,17 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { observeScrollEnd } from "../observeScrollEnd";
+import { connectTouchScroll } from "../connectTouchScroll";
+import { stubAnimationFrames } from "./stubAnimationFrames";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function stubFrames() {
-  const frames = new Map<number, FrameRequestCallback>();
-  let id = 0;
-  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => {
-    frames.set(++id, fn);
-    return id;
-  });
-  vi.stubGlobal("cancelAnimationFrame", (key: number) => frames.delete(key));
-  const tick = (...times: number[]) => {
-    for (const time of times) {
-      const pending = [...frames.values()];
-      frames.clear();
-      pending.forEach(callback => callback(time));
-    }
-  };
-  return { frames, tick };
-}
-
 function watchRow(native = false) {
   vi.stubGlobal("window", native ? { onscrollend: null } : {});
-  const clock = stubFrames();
+  const clock = stubAnimationFrames();
   const row = Object.assign(new EventTarget(), { scrollLeft: 100, style: { scrollSnapType: "" } });
   const wrap = vi.fn();
-  const resize = observeScrollEnd(row as unknown as HTMLElement, wrap);
+  const resize = connectTouchScroll(row as unknown as HTMLElement, wrap);
   return { ...clock, row, wrap, resize };
 }
 
@@ -82,4 +65,29 @@ it("cancels a pending wrap until all fingers lift, even after a touch is cancell
   tick(780);
   expect(wrap).toHaveBeenCalledOnce();
   expect(frames.size).toBe(0);
+});
+
+it("ignores a width change when there is no finger on the row", () => {
+  const { row, wrap, resize, frames } = watchRow(true);
+  resize();
+  expect(row.style.scrollSnapType).toBe("");
+  expect(frames.size).toBe(0);
+  row.dispatchEvent(new Event("scrollend"));
+  expect(wrap).toHaveBeenCalledOnce();
+});
+
+it("does not let a pending snap restoration interrupt the next rotation", () => {
+  const { row, tick, resize, wrap } = watchRow();
+  row.dispatchEvent(new Event("touchstart"));
+  resize();
+  row.dispatchEvent(new Event("touchend"));
+  tick(10);
+  row.dispatchEvent(new Event("touchstart"));
+  resize();
+  tick(20);
+  expect(row.style.scrollSnapType).toBe("none");
+  row.dispatchEvent(new Event("touchcancel"));
+  tick(30, 40, 60, 240);
+  expect(row.style.scrollSnapType).toBe("");
+  expect(wrap).toHaveBeenCalledTimes(2);
 });

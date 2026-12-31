@@ -1,16 +1,10 @@
 import { enableRowDrag } from "./enableRowDrag";
-import { observeScrollEnd } from "./observeScrollEnd";
+import { connectTouchScroll } from "./connectTouchScroll";
+import { getGalleryInput } from "./getGalleryInput";
 
 const LEADING_SLOT = 1; // Keep one card just before the viewport.
 const MIN_OVERFLOW_IN_CARDS = LEADING_SLOT + 0.5;
 type RowLayout = { touch: boolean; stride: number; width: number; nearest: number };
-
-function supportsTouch() {
-  return (
-    navigator.maxTouchPoints > 0 ||
-    matchMedia("(hover: none), (pointer: coarse), (any-pointer: coarse)").matches
-  );
-}
 
 function measureRow(row: HTMLElement, layout: RowLayout) {
   const [first, second] = row.children as HTMLCollectionOf<HTMLElement>;
@@ -51,7 +45,7 @@ function listenForScroll(row: HTMLElement, layout: RowLayout, recycle: () => voi
     }
   };
   row.addEventListener("scroll", rememberSlot, { passive: true });
-  return observeScrollEnd(row, recycle);
+  return connectTouchScroll(row, recycle);
 }
 
 function enableRowKeys(row: HTMLElement, layout: RowLayout, recycle: () => void) {
@@ -65,7 +59,7 @@ function enableRowKeys(row: HTMLElement, layout: RowLayout, recycle: () => void)
 
 /** Use the same touch capability for the card layout and scroll handling. */
 export function connectExperienceRow(row: HTMLElement): ResizeObserver | undefined {
-  const layout = { touch: supportsTouch(), stride: 0, width: 0, nearest: LEADING_SLOT };
+  const layout = { touch: getGalleryInput().touch, stride: 0, width: 0, nearest: LEADING_SLOT };
   row.classList.toggle("touch-scroll", layout.touch);
   if (row.childElementCount < 2) return;
   const recycle = () => recycleCards(row, layout);

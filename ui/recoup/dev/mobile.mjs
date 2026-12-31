@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, webkit } from "playwright";
 import { checkCardSwipes } from "./checkCardSwipes.mjs";
+import { checkExperienceHover } from "./checkExperienceHover.mjs";
 import { checkMobileLayout } from "./checkMobileLayout.mjs";
 import { checkMouseDrag } from "./checkMouseDrag.mjs";
 import { checkRotation } from "./checkRotation.mjs";
@@ -50,6 +51,7 @@ async function runLayoutTests(run) {
 
 async function runLaptopTests(run) {
   const options = { viewport: laptop, query: "", hasTouch: false };
+  await run("preview media, wheel and keyboard", checkExperienceHover, options);
   await run("edge drags follow the mouse and leave clicks usable", checkMouseDrag, options);
   await run(
     "touch laptops with a fine primary pointer show card descriptions",

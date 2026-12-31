@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkFilmLaunch } from "./checkFilmLaunch.mjs";
 import { alignmentTolerance } from "./mobileLayout.mjs";
 
 async function dragAcrossEdge(row, mouse) {
@@ -56,6 +57,5 @@ export async function checkMouseDrag(app) {
   await dragAcrossLoop(row, page.mouse);
   await dragAcrossEdge(row, page.mouse);
   assert.match(await page.locator("#received").innerText(), /No message received/);
-  await app.locator('[data-id="film"]').click();
-  await page.locator("#received").filter({ hasText: "recoup-music-video" }).waitFor();
+  await checkFilmLaunch(app, card => card.click());
 }

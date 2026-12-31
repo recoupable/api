@@ -13,6 +13,7 @@ let css = (
   await Promise.all(
     [
       "base",
+      "input",
       "layout",
       "cards",
       "card-details",
