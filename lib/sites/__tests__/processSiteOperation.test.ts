@@ -44,6 +44,7 @@ vi.mock("@/lib/organizations/validateOrganizationAccess", () => ({
 vi.mock("@/lib/artists/checkAccountArtistAccess", () => ({ checkAccountArtistAccess: m.artist }));
 vi.mock("@/lib/supabase/sites/selectSite", () => ({ selectSite: m.select }));
 vi.mock("@/lib/supabase/sites/selectSites", () => ({ selectSites: m.list }));
+vi.mock("@/lib/supabase/sites/selectSiteSummaries", () => ({ selectSiteSummaries: vi.fn() }));
 vi.mock("@/lib/supabase/sites/insertSite", () => ({ insertSite: m.insert }));
 vi.mock("@/lib/supabase/sites/updateSite", () => ({ updateSite: m.update }));
 vi.mock("@/lib/supabase/sites/selectSignups", () => ({ selectSignups: m.signups }));

@@ -1,8 +1,13 @@
 import * as path from "path";
 import type { Sandbox } from "@/lib/sandbox/interface";
+import { logSandboxReadFailure } from "@/lib/sandbox/logSandboxReadFailure";
 import { findSkillFile } from "@/lib/skills/findSkillFile";
 import { parseSkillFrontmatter } from "@/lib/skills/parseSkillFrontmatter";
-import { frontmatterToOptions, type SkillMetadata } from "@/lib/skills/skillTypes";
+import {
+  frontmatterToOptions,
+  type SkillFrontmatter,
+  type SkillMetadata,
+} from "@/lib/skills/skillTypes";
 
 /**
  * Built-in commands that skills cannot shadow. Skills with these names
@@ -15,7 +20,8 @@ const BUILTIN_COMMANDS = ["model", "resume", "new"];
  * contain one subdirectory per skill, with a SKILL.md (or skill.md)
  * inside. Returns metadata for everything discoverable; silently skips
  * non-directories, missing files, malformed frontmatter, and names that
- * shadow built-in slash commands.
+ * shadow built-in slash commands. A request the sandbox refused is logged,
+ * so a skill lost that way can be told apart from one that is not there.
  *
  * Dedupes by name (case-insensitive); first-wins across directories so
  * callers can list project skills before global skills and have project
@@ -35,14 +41,16 @@ export async function discoverSkills(
     try {
       const stat = await sandbox.stat(dir);
       if (!stat.isDirectory()) continue;
-    } catch {
+    } catch (error) {
+      logSandboxReadFailure("stat", error);
       continue; // directory doesn't exist
     }
 
     let entries;
     try {
       entries = await sandbox.readdir(dir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      logSandboxReadFailure("readdir", error);
       continue;
     }
 
@@ -56,13 +64,15 @@ export async function discoverSkills(
       let content: string;
       try {
         content = await sandbox.readFile(skillFile, "utf-8");
-      } catch {
+      } catch (error) {
+        logSandboxReadFailure("readFile", error);
         continue;
       }
 
       const parsed = parseSkillFrontmatter(content);
       if (!parsed.success) continue;
-      const frontmatter = parsed.data;
+      // Substrings keep the whole file alive in V8; copying the header frees it.
+      const frontmatter: SkillFrontmatter = JSON.parse(JSON.stringify(parsed.data));
 
       if (BUILTIN_COMMANDS.includes(frontmatter.name.toLowerCase())) {
         console.warn(

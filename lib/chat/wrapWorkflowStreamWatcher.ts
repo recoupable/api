@@ -1,12 +1,13 @@
 import { TERMINAL_WORKFLOW_RUN_STATUSES } from "@/lib/const";
 import type { UIMessageChunk } from "ai";
 import { getRun } from "workflow/api";
+import { getWorkflowRunStatus } from "@/lib/chat/getWorkflowRunStatus";
 import { trackToolCallChunk, type OpenTool } from "@/lib/chat/trackToolCallChunk";
 
 /**
  * Watcher around a Vercel Workflow's UIMessage readable that:
  *
- *   1. Polls `getRun(runId).status`; when terminal, synthesizes
+ *   1. Polls the run's status; when terminal, synthesizes
  *      `tool-output-error` chunks for any tool-calls that were started
  *      on the wire but never received a terminal `tool-output-*` chunk,
  *      then closes the consumer stream. Without this the AI SDK leaves
@@ -75,7 +76,7 @@ export function wrapWorkflowStreamWatcher(
       const watcher = (async () => {
         while (!closedByStatus && !consumerCancelled) {
           try {
-            const status = await getRun(runId).status;
+            const status = await getWorkflowRunStatus(runId);
             if (TERMINAL_WORKFLOW_RUN_STATUSES.includes(status)) {
               closedByStatus = true;
               closeWithSyntheticErrors();

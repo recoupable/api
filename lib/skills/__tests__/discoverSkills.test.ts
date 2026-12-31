@@ -155,4 +155,72 @@ describe("discoverSkills", () => {
       allowedTools: ["bash", "read"],
     });
   });
+
+  it("loads skills one at a time, in directory order", async () => {
+    const sb = makeSandbox();
+    const names = Array.from({ length: 20 }, (_, i) => `skill-${i}`);
+    sb.readdir.mockResolvedValue(names.map(name => makeDirent(name, true)));
+    for (const name of names) {
+      sb.files.set(`/sandbox/mono/skills/${name}/SKILL.md`, frontmatter(name, "x"));
+    }
+    let active = 0;
+    let peak = 0;
+    const read = sb.readFile.getMockImplementation()!;
+    sb.readFile.mockImplementation(async (path: string) => {
+      peak = Math.max(peak, ++active);
+      // Later skills are faster, so they would finish first if reads overlapped.
+      const index = Number(path.match(/skill-(\d+)/)![1]);
+      await new Promise(resolve => setTimeout(resolve, (20 - index) % 5));
+      active--;
+      return read(path);
+    });
+    const skills = await discoverSkills(sb as never, ["/sandbox/mono/skills"]);
+    expect(skills.map(s => s.name)).toEqual(names);
+    expect(peak).toBe(1);
+  });
+
+  it("keeps the first duplicate and the warning order when later skills are faster", async () => {
+    const sb = makeSandbox();
+    const folders = ["a-model", "b-first", "c-second", "d-new"];
+    sb.readdir.mockResolvedValue(folders.map(name => makeDirent(name, true)));
+    const contents = [
+      frontmatter("model", "x"),
+      frontmatter("Same", "first"),
+      frontmatter("same", "second"),
+      frontmatter("new", "x"),
+    ];
+    folders.forEach((name, i) =>
+      sb.files.set(`/sandbox/mono/skills/${name}/SKILL.md`, contents[i]!),
+    );
+    const read = sb.readFile.getMockImplementation()!;
+    sb.readFile.mockImplementation(async (path: string) => {
+      const index = folders.findIndex(name => path.includes(`/${name}/`));
+      await new Promise(resolve => setTimeout(resolve, (4 - index) * 3));
+      return read(path);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const skills = await discoverSkills(sb as never, ["/sandbox/mono/skills"]);
+    const warnings = warn.mock.calls.map(([message]) => message);
+    warn.mockRestore();
+    expect(skills.map(s => s.description)).toEqual(["first"]);
+    expect(warnings).toEqual([
+      '[discoverSkills] Skipping "model" in /sandbox/mono/skills/a-model — name shadows built-in /model',
+      '[discoverSkills] Skipping "new" in /sandbox/mono/skills/d-new — name shadows built-in /new',
+    ]);
+  });
+
+  it("skips an unreadable skill without losing the others", async () => {
+    const sb = makeSandbox();
+    sb.readdir.mockResolvedValue(["a", "gone", "c"].map(name => makeDirent(name, true)));
+    for (const name of ["a", "gone", "c"]) {
+      sb.files.set(`/sandbox/mono/skills/${name}/SKILL.md`, frontmatter(name, "x"));
+    }
+    const read = sb.readFile.getMockImplementation()!;
+    sb.readFile.mockImplementation(async (path: string) => {
+      if (path.includes("/gone/")) throw new Error("Failed to read file");
+      return read(path);
+    });
+    const skills = await discoverSkills(sb as never, ["/sandbox/mono/skills"]);
+    expect(skills.map(s => s.name)).toEqual(["a", "c"]);
+  });
 });

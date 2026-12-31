@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
 import { getCatalogMeasurementsHandler } from "../getCatalogMeasurementsHandler";
@@ -54,6 +54,9 @@ const pageRows = [
 
 describe("getCatalogMeasurementsHandler", () => {
   beforeEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("short-circuits with the validator error (auth + params live in the validator)", async () => {
     const err = NextResponse.json({ status: "error" }, { status: 401 });
@@ -85,7 +88,8 @@ describe("getCatalogMeasurementsHandler", () => {
       totalStreams: 250,
     });
     vi.mocked(selectCatalogMeasurementsPage).mockResolvedValue(pageRows);
-    // 10 years of catalog age
+    // Value the catalog on the measurement date, ten years after release.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-01T00:00:00Z") });
     vi.mocked(getCatalogEarliestReleaseDate).mockResolvedValue("2016-07-01");
 
     const res = await getCatalogMeasurementsHandler(makeRequest(), catalogId);

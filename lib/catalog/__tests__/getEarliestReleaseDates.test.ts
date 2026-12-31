@@ -4,6 +4,7 @@ import { getEarliestReleaseDates } from "../getEarliestReleaseDates";
 import { selectPlaycountSnapshots } from "@/lib/supabase/playcount_snapshots/selectPlaycountSnapshots";
 import generateAccessToken from "@/lib/spotify/generateAccessToken";
 import getAlbums from "@/lib/spotify/getAlbums";
+import { releaseDateMemory } from "@/lib/spotify/releaseDateMemory";
 
 vi.mock("@/lib/supabase/playcount_snapshots/selectPlaycountSnapshots", () => ({
   selectPlaycountSnapshots: vi.fn(),
@@ -35,7 +36,10 @@ const okToken = () =>
     .mockResolvedValue({ access_token: "t" } as Awaited<ReturnType<typeof generateAccessToken>>);
 
 describe("getEarliestReleaseDates", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    releaseDateMemory.clear();
+  });
 
   it("returns an empty map without querying for no catalogs", async () => {
     const result = await getEarliestReleaseDates([]);

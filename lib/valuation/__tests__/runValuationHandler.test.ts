@@ -448,6 +448,46 @@ describe("runValuationHandler", () => {
     expect(body.songs_measured).toBe(1);
   });
 
+  // Skipping the initial wait is safe only for a capture that is finished (a running
+  // one can hold some of its songs, and valuing those would understate it) and
+  // already claimed. If it is unclaimed, the request that started it may be about to
+  // create the catalog, and skipping ahead would create a second one.
+  it.each([
+    ["done", catalogId, true],
+    ["done", null, false],
+    ["running", catalogId, false],
+    ["queued", null, false],
+    [undefined, null, false],
+  ])(
+    "reused capture in state %s with catalog %s skips the wait: %s",
+    async (state, claim, skip) => {
+      happyPath();
+      vi.mocked(getArtist).mockResolvedValue({ artist: null, error: null });
+      vi.mocked(createMeasurementJob).mockResolvedValue({
+        data: { id: snapshotId, state, reused: true },
+      });
+      vi.mocked(selectPlaycountSnapshots).mockResolvedValue([{ ...snapshot, catalog: claim }]);
+
+      await runValuationHandler(makeRequest());
+
+      expect(waitForSnapshotMeasurements).toHaveBeenCalledWith(snapshotId, { captureDone: skip });
+    },
+  );
+
+  it("waits as usual when the claim lookup fails", async () => {
+    happyPath();
+    vi.mocked(getArtist).mockResolvedValue({ artist: null, error: null });
+    vi.mocked(createMeasurementJob).mockResolvedValue({
+      data: { id: snapshotId, state: "done", reused: true },
+    });
+    vi.mocked(selectPlaycountSnapshots).mockRejectedValueOnce(new Error("db down"));
+
+    const res = await runValuationHandler(makeRequest());
+
+    expect(res.status).toBe(200);
+    expect(waitForSnapshotMeasurements).toHaveBeenCalledWith(snapshotId, { captureDone: false });
+  });
+
   it("returns the validator response without measuring when validation fails", async () => {
     const err = NextResponse.json({ status: "error" }, { status: 400 });
     vi.mocked(validateRunValuationRequest).mockResolvedValue(err);

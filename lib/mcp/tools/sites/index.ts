@@ -9,7 +9,10 @@ import { siteOperationSchemas, type SiteOperation } from "@/lib/sites/siteOperat
 import { SiteError } from "@/lib/sites/SiteError";
 import { ZodError } from "zod";
 const operations: Record<SiteOperation, [string, string]> = {
-  list: ["list_sites", "List Sites in your personal workspace or an organization you can access."],
+  list: [
+    "list_sites",
+    'List Sites in your personal workspace or an organization you can access. By default each result is the full site, including its draft and published page code. Pass view "summary" for a much smaller list, then use get_site with an id to read one full site.',
+  ],
   get: ["get_site", "Read a site's draft, published snapshot and revision before editing."],
   create: [
     "create_site",
