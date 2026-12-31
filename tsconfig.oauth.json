@@ -10,6 +10,8 @@
     "app/.well-known/oauth-protected-resource/**/*.ts",
     "app/.well-known/oauth-authorization-server/**/*.ts",
     "app/mcp/route.ts",
+    "app/mcp/code/**/*.ts",
+    "lib/mcp/codeMode/**/*.ts",
     "scripts/mcp-oauth/**/*.ts",
     "vitest.oauth.config.ts",
     "lib/oauth/**/*.ts",

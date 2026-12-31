@@ -78,6 +78,7 @@
     "node-telegram-bot-api": "^0.66.0",
     "oidc-provider": "9.12.2",
     "pg": "^8.23.1",
+    "quickjs-emscripten": "0.32.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "resend": "^6.6.0",
