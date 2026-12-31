@@ -11,9 +11,18 @@ const result = await build({
 });
 let css = (
   await Promise.all(
-    ["base", "layout", "cards", "dialog", "responsive"].map(name =>
-      readFile(`ui/recoup/styles/${name}.css`, "utf8"),
-    ),
+    [
+      "base",
+      "input",
+      "layout",
+      "cards",
+      "card-details",
+      "gallery",
+      "touch",
+      "hover",
+      "dialog",
+      "responsive",
+    ].map(name => readFile(`ui/recoup/styles/${name}.css`, "utf8")),
   )
 ).join("\n");
 for (const font of ["dm-sans", "ibm-plex-mono"]) {

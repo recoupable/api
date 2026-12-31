@@ -23,6 +23,7 @@
     "typecheck:response-contracts": "tsc --noEmit --project tsconfig.response-contracts.json",
     "build:extension": "node scripts/mcp-extension/build.mjs",
     "test:extension": "pnpm build:extension && vitest run lib/mcp/extension ui/recoup app/mcp/__tests__",
+    "test:extension:mobile": "pnpm build:extension && node scripts/mcp-extension/build-host.mjs && node --test ui/recoup/dev/mobile.mjs",
     "typecheck:release-packs": "tsc --noEmit --project tsconfig.release-packs.json",
     "test:chat-fence-foundation": "vitest run lib/chat/fence lib/supabase/chat_fence && tsc --noEmit --project tsconfig.chat-fence.json && tsc --noEmit --project tsconfig.chat-fence.json --strict false && node scripts/chat-fence-fixture/run.mjs",
     "test:chat-fence-workflow": "node scripts/chat-fence-workflow-fixture/run.mjs",

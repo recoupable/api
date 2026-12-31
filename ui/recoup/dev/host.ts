@@ -1,10 +1,13 @@
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { OpenAIMessageParamsSchema } from "@openai/mcp-extensions/app";
 import { z } from "zod";
+import { landscapeInsets, portraitInsets } from "./mobileLayout.mjs";
+
 // Local protocol harness only: messages are displayed, never sent to an AI or service.
 const query = new URLSearchParams(location.search);
 const sidebar = query.get("surface") !== "thread";
 const extended = !query.has("standard");
+const landscape = window.innerWidth > window.innerHeight;
 const iframe = document.createElement("iframe");
 iframe.title = "Recoup extension";
 iframe.style.cssText = "width:100%;height:80vh;border:0";
@@ -23,6 +26,12 @@ const bridge = new AppBridge(
     hostContext: {
       theme: query.get("theme") === "dark" ? "dark" : "light",
       displayMode: "fullscreen",
+      ...(query.has("mobile")
+        ? {
+            platform: "mobile" as const,
+            safeAreaInsets: landscape ? landscapeInsets : portraitInsets,
+          }
+        : {}),
       toolInfo: {
         tool: {
           name: sidebar ? "open_recoup_workflows_sidebar" : "open_recoup_workflows",

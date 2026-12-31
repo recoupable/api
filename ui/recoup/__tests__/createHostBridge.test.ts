@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { App } from "@modelcontextprotocol/ext-apps";
+import { App, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { OpenAIMessageParamsSchema } from "@openai/mcp-extensions/app";
 import { z } from "zod";
 import { createHostBridge } from "../createHostBridge";
+import { landscapeInsets } from "../dev/mobileLayout.mjs";
 import { startExperience } from "../startExperience";
 
 afterEach(() => {
@@ -12,7 +13,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function host({ sidebar = true, extended = true, fails = false, toolInfo = true } = {}) {
+async function host({
+  sidebar = true,
+  extended = true,
+  fails = false,
+  toolInfo = true,
+  context = {} as McpUiHostContext,
+} = {}) {
   // Replace only the browser transport and resize observer; use the real SDK handshake/message path.
   const [appTransport, hostTransport] = InMemoryTransport.createLinkedPair();
   const bridge = new AppBridge(
@@ -24,6 +31,7 @@ async function host({ sidebar = true, extended = true, fails = false, toolInfo =
     },
     {
       hostContext: {
+        ...context,
         ...(toolInfo
           ? {
               toolInfo: {
@@ -59,11 +67,14 @@ async function host({ sidebar = true, extended = true, fails = false, toolInfo =
     return connect.call(this, appTransport);
   });
   vi.stubGlobal("window", { parent: {} });
+  const root = { dataset: {}, style: { setProperty: vi.fn() } };
+  vi.stubGlobal("document", { documentElement: root });
   const status = { textContent: "", classList: { add: vi.fn(), remove: vi.fn() } };
   const cards = { setAttribute: vi.fn(), removeAttribute: vi.fn() };
   const send = createHostBridge(status as unknown as HTMLElement);
   await vi.waitFor(() => expect(status.textContent).toContain("Connected"));
   return {
+    root,
     received,
     status,
     bridge,
@@ -74,6 +85,32 @@ async function host({ sidebar = true, extended = true, fails = false, toolInfo =
     },
   };
 }
+
+function expectHostInsets(h: Awaited<ReturnType<typeof host>>, insets: typeof landscapeInsets) {
+  for (const [side, px] of Object.entries(insets)) {
+    expect(h.root.style.setProperty).toHaveBeenCalledWith(`--host-${side}`, `${px}px`);
+  }
+}
+
+it("applies mobile insets on connect and follows the host back to inline mode", async () => {
+  const context = {
+    platform: "mobile",
+    displayMode: "fullscreen",
+    safeAreaInsets: landscapeInsets,
+  } as const;
+  const h = await host({ context });
+  try {
+    expect(h.root.dataset).toMatchObject({ platform: "mobile", displayMode: "fullscreen" });
+    expectHostInsets(h, landscapeInsets);
+    const safeAreaInsets = { top: 0, bottom: 0, left: 0, right: 0 };
+    h.root.style.setProperty.mockClear();
+    h.bridge.setHostContext({ platform: "mobile", displayMode: "inline", safeAreaInsets });
+    await vi.waitFor(() => expect(h.root.dataset).toMatchObject({ displayMode: "inline" }));
+    expectHostInsets(h, safeAreaInsets);
+  } finally {
+    await h.close();
+  }
+});
 
 it("routes a sidebar card to a new chat instead of the sidebar's background thread", async () => {
   const h = await host();

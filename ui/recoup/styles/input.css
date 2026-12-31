@@ -1,0 +1,20 @@
+/* CSS cannot import the TypeScript constants in getGalleryInput. These layout
+   queries follow the primary pointer. The touch-scroll class also covers a
+   secondary touchscreen on laptops that support fine-pointer hover. */
+:root {
+  --mobile-header-height: 6.75rem;
+}
+/* A fullscreen host can overlay its navigation even when the iframe reports no notch. */
+:root[data-platform="mobile"] {
+  --mobile-header: var(--mobile-header-height);
+}
+@media (max-width: 640px) and (hover: none) {
+  :root:not([data-platform="desktop"]) {
+    --mobile-header: var(--mobile-header-height);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .experience-row.has-more:not(.touch-scroll) {
+    mask-image: linear-gradient(to right, black 0%, black 88%, transparent 100%);
+  }
+}

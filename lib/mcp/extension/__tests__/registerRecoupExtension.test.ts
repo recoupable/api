@@ -15,7 +15,7 @@ describe("Recoup extension protocol", () => {
     try {
       const { tools } = await client.listTools();
       const open = tools.find(tool => tool.name === "open_recoup_workflows");
-      expect(open?.title).toBe("Explore Recoup workflows");
+      expect(open?.title).toBe("Recoup");
       expect(client.getServerVersion()?.icons).toEqual([
         {
           src: "https://api.recoupable.dev/recoup-extension-icon.svg",
@@ -27,7 +27,7 @@ describe("Recoup extension protocol", () => {
         entrypoints: [{ type: "thread" }],
       });
       const sidebar = tools.find(tool => tool.name === "open_recoup_workflows_sidebar");
-      expect(sidebar?.title).toBe("Explore Recoup workflows");
+      expect(sidebar?.title).toBe("Recoup");
       expect(sidebar?._meta?.["openai/ui"]).toEqual({ entrypoints: [{ type: "global" }] });
       expect(sidebar?._meta?.ui).toMatchObject({
         resourceUri: "ui://recoup/explore.html",
@@ -48,6 +48,7 @@ describe("Recoup extension protocol", () => {
       });
       const resource = await client.readResource({ uri: "ui://recoup/explore.html" });
       expect(resource.contents[0].mimeType).toBe("text/html;profile=mcp-app");
+      expect(resource.contents[0].text).toContain("<title>Recoup</title>");
       expect(resource.contents[0].text).toContain("Create cover art");
       expect(resource.contents[0]._meta?.ui).toMatchObject({
         csp: {
