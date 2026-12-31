@@ -6,156 +6,195 @@ import { insertAccount } from "@/lib/supabase/accounts/insertAccount";
 vi.mock("../../serverClient", () => ({ default: { from: vi.fn() } }));
 vi.mock("@/lib/supabase/accounts/insertAccount", () => ({ insertAccount: vi.fn() }));
 
-type Link = { artist_id: string; updated_at: string | null };
-type Row = { id: string; name: string; account_artist_ids: Link[] };
+type Row = { id: string; name: string; account_artist_ids: { artist_id: string }[] };
 
-let rows: Row[];
-let failingLookups: Set<string>;
-let failingInserts: Set<string>;
-let latency: (name: string) => number;
-let active: number;
-let peak: number;
-
-const row = (id: string, name: string, links: Link[] = []): Row => ({
-  id,
+const row = (name: string, links: string[] = []): Row => ({
+  id: `id:${name}`,
   name,
-  account_artist_ids: links,
+  account_artist_ids: links.map(artist_id => ({ artist_id, updated_at: null })),
 });
+const matches = (account: Row, name: string) =>
+  account.name.toLowerCase() === name.toLowerCase() || (name === "A%" && /^a/i.test(account.name));
 
-/** Case-insensitive LIKE as PostgREST and Postgres apply it (* is an alias of %). */
-const ilike = (value: string, pattern: string) => {
-  const source = pattern.replace(/\\(.)|[%*]|_|[.+?^${}()|[\]]/gs, (match, escaped) => {
-    if (escaped) return escaped.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (match === "%" || match === "*") return ".*";
-    return match === "_" ? "." : `\\${match}`;
-  });
-  return new RegExp(`^${source}$`, "is").test(value);
-};
+const existing = Array.from({ length: 50 }, (_, index) => `Existing ${index}`);
+let rows: Row[];
+let calls: string[];
+let rowLimit: number;
+let sampleResult: { data: Row[] | null; error: unknown } | undefined;
+let batchResult: ((matched: Row[]) => unknown) | undefined;
 
-/** Runs one simulated database call; `work` reads or writes when the call completes. */
-const call = async <T>(name: string, work: () => T): Promise<T> => {
-  peak = Math.max(peak, ++active);
-  await new Promise(resolve => setTimeout(resolve, latency(name)));
-  active--;
-  return work();
-};
+/** Cuts accounts and each account's links at the server's row limit, like PostgREST. */
+const cut = (matched: Row[]) =>
+  matched.slice(0, rowLimit).map(account => ({
+    ...account,
+    account_artist_ids: account.account_artist_ids.slice(0, rowLimit),
+  }));
 
 describe("getPreferredArtistAccountIds", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => {});
-    rows = [];
-    failingLookups = new Set();
-    failingInserts = new Set();
-    latency = () => 1;
-    active = 0;
-    peak = 0;
+    rows = existing.map(name => row(name));
+    calls = [];
+    batchResult = undefined;
+    sampleResult = undefined;
+    rowLimit = 1000;
 
     vi.mocked(supabase.from).mockReturnValue({
       select: () => ({
-        ilike: (_column: string, name: string) =>
-          call(name, () =>
-            failingLookups.has(name)
-              ? { data: null, error: { message: "lookup failed" } }
-              : { data: rows.filter(account => ilike(account.name, name)), error: null },
-          ),
+        limit: async (rowCount: number) => {
+          calls.push("sample");
+          return sampleResult ?? { data: rows.slice(0, Math.min(rowCount, rowLimit)), error: null };
+        },
+        ilike: async (_column: string, name: string) => {
+          calls.push(name);
+          return { data: cut(rows.filter(account => matches(account, name))), error: null };
+        },
+        or: async (filter: string) => {
+          const names = [...filter.matchAll(/name\.ilike\."([^"]*)"/g)].map(match => match[1]);
+          calls.push(`batch of ${names.length}`);
+          const matched = rows.filter(account => names.some(name => matches(account, name)));
+          return batchResult?.(matched) ?? { data: cut(matched), error: null };
+        },
       }),
     } as never);
-    vi.mocked(insertAccount).mockImplementation(async ({ name }) =>
-      call(name!, () => {
-        if (failingInserts.has(name!)) throw new Error("insert failed");
-        const account = row(`new:${name}`, name!);
-        rows.push(account);
-        return account as never;
-      }),
-    );
+    vi.mocked(insertAccount).mockImplementation(async ({ name }) => {
+      calls.push(`insert ${name}`);
+      rows.push(row(name!));
+      return rows.at(-1) as never;
+    });
   });
 
-  it("resolves unrelated artists concurrently within a fixed limit", async () => {
-    const names = Array.from({ length: 60 }, (_, index) => `Artist ${index}`);
+  it("resolves existing artists in batches instead of one query each", async () => {
+    rows[3] = row("Existing 3", ["linked"]);
+
+    const result = await getPreferredArtistAccountIds(existing);
+
+    expect(calls).toEqual(["sample", "batch of 25", "batch of 25"]);
+    expect([...result.keys()]).toEqual(existing.map(name => name.toLowerCase()));
+    expect(result.get("existing 0")).toBe("id:Existing 0");
+    expect(result.get("existing 3")).toBe("linked");
+  });
+
+  it("leaves small imports exactly as they were", async () => {
+    await getPreferredArtistAccountIds(["Existing 1", "New"]);
+
+    expect(calls).toEqual(["Existing 1", "New", "insert New"]);
+  });
+
+  it("looks up only the ambiguous names alone when every artist exists", async () => {
+    rows.push(row("Twin"), row("TWIN"), row("Linked", ["one", "two"]), row("Abba"));
+
+    const result = await getPreferredArtistAccountIds([
+      ...["Twin", "Abba", "ABBA", "Linked"],
+      ...existing,
+    ]);
+
+    expect(calls).toEqual([
+      ...["sample", "batch of 25", "batch of 25", "batch of 4"],
+      ...["Twin", "Abba", "ABBA", "Linked"],
+    ]);
+    expect(result.get("abba")).toBe("id:Abba");
+    expect(result.size).toBe(53);
+  });
+
+  // Skipping lookups only for some names would bring overlapping imports to the same new
+  // artist closer together, and both could then create it.
+  it.each([
+    ["first", (name: string) => [name, ...existing], ["sample", "batch of 25"]],
+    [
+      "last",
+      (name: string) => [...existing, name],
+      ["sample", "batch of 25", "batch of 25", "batch of 1"],
+    ],
+  ])("looks up every name alone when the %s one is missing", async (_place, list, reads) => {
+    const names = list("New");
 
     const result = await getPreferredArtistAccountIds(names);
 
-    expect(peak).toBeGreaterThan(1);
-    expect(peak).toBeLessThanOrEqual(20);
-    expect(insertAccount).toHaveBeenCalledTimes(60);
-    expect(result.size).toBe(60);
-  });
-
-  it("returns names in input order when later lookups finish first", async () => {
-    latency = name => (name === "Slow" ? 20 : 1);
-
-    const result = await getPreferredArtistAccountIds([" Slow ", "Fast", "Slow", ""]);
-
-    expect([...result]).toEqual([
-      ["slow", "new:Slow"],
-      ["fast", "new:Fast"],
+    expect(calls).toEqual([
+      ...reads,
+      ...names.flatMap(name => (name === "New" ? ["New", "insert New"] : [name])),
     ]);
+    expect(result.size).toBe(51);
   });
 
-  it("creates one account for case variants in the same batch", async () => {
-    const result = await getPreferredArtistAccountIds(["ABBA", "Other", "Abba", "abba"]);
+  it("sends no batch when a name cannot be quoted safely", async () => {
+    await getPreferredArtistAccountIds([...existing, 'Say "Hi"']);
 
-    expect([...result]).toEqual([
-      ["abba", "new:ABBA"],
-      ["other", "new:Other"],
-    ]);
-    expect(insertAccount).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual([...existing, 'Say "Hi"', 'insert Say "Hi"']);
   });
 
-  it("lets a pattern name reuse an account created earlier in the batch", async () => {
-    const result = await getPreferredArtistAccountIds(["ACDC", "NSYNC", "AC\\DC", "*NSYNC"]);
+  it("uses only single lookups when any name contains a pattern character", async () => {
+    const names = [...existing, "Abba", "A%"];
 
-    expect(result.get("ac\\dc")).toBe("new:ACDC");
-    expect(result.get("*nsync")).toBe("new:NSYNC");
-    expect(insertAccount).toHaveBeenCalledTimes(2);
+    const result = await getPreferredArtistAccountIds(names);
+
+    expect(calls).toEqual([...existing, "Abba", "insert Abba", "A%"]);
+    expect(result.get("a%")).toBe("id:Abba");
   });
 
-  it("does not let a pattern name match an account created later in the batch", async () => {
-    latency = name => (name === "A_B" ? 20 : 1);
+  it.each([1, 2, 10, 24, 25, 26, 100])(
+    "finds a duplicate account just past a server limit of %i rows",
+    async limit => {
+      const names = existing.slice(0, 25);
+      const padding = Array.from({ length: 100 }, () => row("Existing 24"));
+      const twin = { ...row("Existing 0", ["twin link"]), id: "twin" };
+      twin.account_artist_ids = [{ artist_id: "twin link", updated_at: "2026-01-01" } as never];
+      rows = [...names.map(name => row(name)), ...padding];
+      rows.splice(limit, 0, twin);
+      rowLimit = limit;
 
-    const result = await getPreferredArtistAccountIds(["A_B", "AxB"]);
+      const result = await getPreferredArtistAccountIds(names);
 
-    expect(result.get("a_b")).toBe("new:A_B");
-    expect(result.get("axb")).toBe("new:AxB");
+      expect(calls).toContain("Existing 0");
+      expect(result.get("existing 0")).toBe(limit === 1 ? "id:Existing 0" : "twin link");
+    },
+  );
+
+  it("does not trust a single link when the server limit could be one row", async () => {
+    rows = [row("Existing 0", ["one", "two"])];
+    rowLimit = 1;
+
+    await getPreferredArtistAccountIds(existing.slice(0, 25));
+
+    expect(calls.slice(0, 2)).toEqual(["sample", "Existing 0"]);
   });
 
-  it("prefers an exact match, then the most recently updated artist link", async () => {
-    rows = [
-      row("wild", "AxB", [{ artist_id: "wrong", updated_at: "2026-12-01T00:00:00Z" }]),
-      row("exact-1", "A_B", [
-        { artist_id: "old", updated_at: "2026-01-01T00:00:00Z" },
-        { artist_id: "newest", updated_at: "2026-06-01T00:00:00Z" },
-      ]),
-      row("exact-2", "a_b", [{ artist_id: "middle", updated_at: "2026-03-01T00:00:00Z" }]),
-      row("unlinked", "Solo"),
-    ];
+  it.each([
+    ["fails", { data: null, error: { message: "down" } }],
+    ["returns no rows", { data: [], error: null }],
+    ["returns one row", { data: [row("Existing 0")], error: null }],
+  ])("sends no batch when the sample %s", async (_reason, response) => {
+    sampleResult = response;
 
-    const result = await getPreferredArtistAccountIds(["A_B", "Solo"]);
+    const result = await getPreferredArtistAccountIds(existing);
 
-    expect([...result]).toEqual([
-      ["a_b", "newest"],
-      ["solo", "unlinked"],
-    ]);
+    expect(calls).toEqual(["sample", ...existing]);
+    expect(result.size).toBe(50);
+  });
+
+  it("drops earlier batches when a later one fails", async () => {
+    let batches = 0;
+    batchResult = matched =>
+      ++batches === 2 ? { data: null, error: { message: "down" } } : { data: matched, error: null };
+
+    await getPreferredArtistAccountIds(existing);
+
+    expect(calls).toEqual(["sample", "batch of 25", "batch of 25", ...existing]);
+  });
+
+  it.each([
+    ["fails", () => ({ data: null, error: { message: "down" } })],
+    ["may be cut off", () => ({ data: rows, error: null })],
+    ["finds few accounts", () => ({ data: [], error: null })],
+  ])("falls back to single lookups when a batch %s", async (_reason, response) => {
+    batchResult = response;
+
+    const result = await getPreferredArtistAccountIds(existing);
+
+    expect(calls).toEqual(["sample", "batch of 25", ...existing]);
+    expect(result.size).toBe(50);
     expect(insertAccount).not.toHaveBeenCalled();
-  });
-
-  it("isolates failed lookups and inserts, and never creates after a failed lookup", async () => {
-    failingLookups.add("Bad lookup");
-    failingInserts.add("Bad insert");
-
-    const result = await getPreferredArtistAccountIds(["Bad lookup", "Good", "Bad insert", "Last"]);
-
-    expect([...result.keys()]).toEqual(["good", "last"]);
-    expect(insertAccount).not.toHaveBeenCalledWith({ name: "Bad lookup" });
-  });
-
-  it("creates nothing when the same names are imported again", async () => {
-    const names = ["One", "Two", "Three"];
-    const first = await getPreferredArtistAccountIds(names);
-    const second = await getPreferredArtistAccountIds(names);
-
-    expect([...second]).toEqual([...first]);
-    expect(insertAccount).toHaveBeenCalledTimes(3);
   });
 });
