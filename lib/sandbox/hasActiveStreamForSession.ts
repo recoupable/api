@@ -1,4 +1,4 @@
-import { selectChats } from "@/lib/supabase/chats/selectChats";
+import { selectChatIdsWithActiveStream } from "@/lib/supabase/chats/selectChatIdsWithActiveStream";
 
 /**
  * True when any chat in the session has an `active_stream_id` set,
@@ -10,8 +10,8 @@ import { selectChats } from "@/lib/supabase/chats/selectChats";
  * @returns true when a stream exists or its absence cannot be established.
  */
 export async function hasActiveStreamForSession(sessionId: string): Promise<boolean> {
-  const chats = await selectChats({ sessionId });
+  const chats = await selectChatIdsWithActiveStream(sessionId);
   // A failed read is not evidence that the sandbox is safe to hibernate.
   if (chats === null) return true;
-  return chats.some(chat => chat.active_stream_id !== null);
+  return chats.length > 0;
 }

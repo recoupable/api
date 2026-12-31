@@ -33,6 +33,27 @@ describe("getAlbums", () => {
     expect(decodeURIComponent(firstUrl)).toContain(ids.slice(0, 20).join(","));
   });
 
+  it("reports albums Spotify explicitly returned as null", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ albums: [{ id: "a1" }, null] }), { status: 200 }),
+    );
+
+    const { albums, missingIds } = await getAlbums({ ids: ["a1", "gone"], accessToken: "tok" });
+
+    expect(albums).toEqual([{ id: "a1" }]);
+    expect(missingIds).toEqual(["gone"]);
+  });
+
+  it("does not guess which albums are missing from a short response", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ albums: [null] }), { status: 200 }),
+    );
+
+    const { missingIds } = await getAlbums({ ids: ["a1", "a2"], accessToken: "tok" });
+
+    expect(missingIds).toEqual([]);
+  });
+
   it("returns an error when a Spotify request fails", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response("nope", { status: 500 }));
 

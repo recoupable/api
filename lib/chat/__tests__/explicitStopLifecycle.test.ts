@@ -31,6 +31,9 @@ vi.mock("workflow/api", () => ({
   start: vi.fn(),
   getRun: vi.fn(),
 }));
+vi.mock("@/lib/chat/getWorkflowRunStatus", () => ({
+  getWorkflowRunStatus: vi.fn(async () => "running"),
+}));
 vi.mock("@/app/lib/workflows/runAgentWorkflow", () => ({ runAgentWorkflow: vi.fn() }));
 vi.mock("@/lib/networking/getCorsHeaders", () => ({
   getCorsHeaders: vi.fn(() => ({ "Access-Control-Allow-Origin": "*" })),

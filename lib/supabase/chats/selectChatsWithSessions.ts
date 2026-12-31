@@ -1,4 +1,5 @@
 import supabase from "@/lib/supabase/serverClient";
+import { selectChatsFromSessions } from "./selectChatsFromSessions";
 
 export interface SelectChatsWithSessionsParams {
   /** Filter by `sessions.account_id`. `undefined` = all accounts; `[]` = empty result. */
@@ -15,14 +16,23 @@ const SELECT = `
 
 /**
  * Lists chats joined to their owning session, newest first. Excludes archived
- * sessions and (via `chat_messages!inner`) chats with no messages. Returns
- * `null` on error so callers can distinguish failure from an empty result.
+ * sessions and chats with no messages. Returns `null` on error so callers can
+ * distinguish failure from an empty result.
+ *
+ * With `accountIds` it tries the faster read from `sessions` first. When that
+ * fails or may be incomplete, `chats` is read, where the database picks the
+ * newest chats before any row cap applies.
  */
 export async function selectChatsWithSessions(params: SelectChatsWithSessionsParams = {}) {
   const { accountIds, artistAccountId } = params;
 
   if (accountIds !== undefined && accountIds.length === 0) {
     return [];
+  }
+
+  if (accountIds !== undefined) {
+    const chats = await selectChatsFromSessions(accountIds, artistAccountId);
+    if (chats) return chats;
   }
 
   let query = supabase.from("chats").select(SELECT).neq("session.status", "archived");

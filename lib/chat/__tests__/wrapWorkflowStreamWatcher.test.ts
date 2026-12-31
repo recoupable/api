@@ -1,27 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { UIMessageChunk } from "ai";
 import { getRun } from "workflow/api";
+import { getWorkflowRunStatus } from "@/lib/chat/getWorkflowRunStatus";
 import { wrapWorkflowStreamWatcher } from "@/lib/chat/wrapWorkflowStreamWatcher";
 
 vi.mock("workflow/api", () => ({
   getRun: vi.fn(),
 }));
+vi.mock("@/lib/chat/getWorkflowRunStatus", () => ({ getWorkflowRunStatus: vi.fn() }));
 
 const RUN_ID = "wrun_test_abc";
 
 /**
- * `getRun(...).status` is a getter — `await getRun(id).status` reads the
- * property each time. We model it with a mutable container so tests can
- * change the resolved value while the watcher is polling.
+ * `status` is read on every poll, so tests can change the resolved value
+ * while the watcher is polling. Only `cancel` goes through `getRun`.
  */
 function mockRun(opts: { status: () => string; cancel?: () => Promise<void> }) {
   const cancel = opts.cancel ?? vi.fn(() => Promise.resolve());
-  vi.mocked(getRun).mockReturnValue({
-    get status() {
-      return Promise.resolve(opts.status());
-    },
-    cancel,
-  } as never);
+  vi.mocked(getWorkflowRunStatus).mockImplementation(async () => opts.status() as never);
+  vi.mocked(getRun).mockReturnValue({ cancel } as never);
   return { cancel };
 }
 
@@ -96,6 +93,25 @@ describe("wrapWorkflowStreamWatcher", () => {
     },
     10_000,
   );
+
+  it("keeps watching through a failed status read, then closes open tools", async () => {
+    mockRun({ status: () => "cancelled" });
+    vi.mocked(getWorkflowRunStatus).mockRejectedValueOnce(new Error("synthetic read failure"));
+    const source = new ReadableStream<UIMessageChunk>({
+      start(controller) {
+        controller.enqueue({
+          type: "tool-input-start",
+          toolCallId: "tool-1",
+          toolName: "bash",
+        } as UIMessageChunk);
+      },
+    });
+
+    const out = await collect(wrapWorkflowStreamWatcher(RUN_ID, source));
+
+    expect(out.at(-1)).toMatchObject({ type: "tool-output-error", toolCallId: "tool-1" });
+    expect(getWorkflowRunStatus).toHaveBeenCalledTimes(2);
+  }, 10_000);
 
   it("does NOT synthesize a tool-output-error for a tool-call that already received a terminal output chunk", async () => {
     let status = "running";
@@ -282,9 +298,10 @@ describe("explicit Stop reader lifecycle", () => {
       await reader.read();
       await reader.cancel();
       await vi.advanceTimersByTimeAsync(1000);
-      const polls = vi.mocked(getRun).mock.calls.length;
+      const polls = vi.mocked(getWorkflowRunStatus).mock.calls.length;
+      expect(polls).toBeGreaterThan(0);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(getRun).toHaveBeenCalledTimes(polls);
+      expect(getWorkflowRunStatus).toHaveBeenCalledTimes(polls);
       expect(cancel).not.toHaveBeenCalled();
       expect(release).toHaveBeenCalledTimes(1);
       expect(source.locked).toBe(false);
