@@ -56,3 +56,20 @@ describe("pack still inspection retry policy", () => {
     ).not.toThrow();
   });
 });
+
+it.each([
+  [false, "   "],
+  [true, "\u200b\u2060\ufe0f"],
+] as const)(
+  "rejects an empty inspection explanation even for passed=%s",
+  async (passed, reason) => {
+    vi.mocked(generateText).mockResolvedValue({
+      text: JSON.stringify({ passed, reason }),
+    } as never);
+    await expect(inspectPackMedia(input)).resolves.toMatchObject({
+      passed: false,
+      reason: expect.stringMatching(/invalid review/i),
+    });
+    expect(generateText).toHaveBeenCalledOnce();
+  },
+);

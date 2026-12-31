@@ -1,11 +1,10 @@
 import { packExecutionSettings, PACK_STILL_INSPECTION_MODEL } from "@/lib/const";
 import { generateText } from "ai";
-import { z } from "zod";
+import { packInspectionSchema } from "./packInspectionSchema";
 import { analyzeVideo } from "@/lib/twelvelabs/analyzeVideo";
 import { createSignedFileUrlByKey } from "@/lib/supabase/storage/createSignedFileUrlByKey";
 import { fetchPackMedia } from "./fetchPackMedia";
 import type { PackProductionServices } from "./producePackAsset";
-const judgment = z.strictObject({ passed: z.boolean(), reason: z.string().min(1).max(3000) });
 /** Analyze rendered media, never a description or producer assertion. Invalid QA is a failure. */
 export const inspectPackMedia: PackProductionServices["inspect"] = async ({
   files,
@@ -46,7 +45,7 @@ export const inspectPackMedia: PackProductionServices["inspect"] = async ({
         })
       ).text;
     }
-    const parsed = judgment.safeParse(
+    const parsed = packInspectionSchema.safeParse(
       (() => {
         try {
           return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));

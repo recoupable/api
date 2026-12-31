@@ -21,6 +21,7 @@ export type PackAsset = {
   ordinal: number;
   status: "pending" | "running" | "completed" | "failed" | "uncertain";
   attempt: number;
+  billed_credits?: number;
   completed_at?: string | null;
   credits: number;
   maximum_usd: number;
