@@ -12,8 +12,11 @@ import { addCacheControlToMessages } from "@/lib/agent/contextManagement/addCach
 import { wrapToolsWithAbort } from "@/lib/agent/contextManagement/wrapToolsWithAbort";
 import { pollWorkflowCancellation } from "@/lib/chat/pollWorkflowCancellation";
 import { closeOpenToolCalls } from "@/lib/chat/closeOpenToolCalls";
+import { omitReusedParts } from "@/lib/chat/omitReusedParts";
+import { persistAssistantMessage } from "@/lib/chat/persistAssistantMessage";
 import { isAbortError } from "@/lib/chat/isAbortError";
 import { isRunCancelled } from "@/lib/chat/isRunCancelled";
+import { readRunStatusWithin } from "@/lib/chat/readRunStatusWithin";
 import { getWorkflowMetadata } from "workflow";
 
 export type RunAgentStepInput = {
@@ -69,18 +72,26 @@ export type RunAgentStepInput = {
    * `apps/web/app/workflows/chat.ts`.
    */
   assistantMessageId: string;
+  /**
+   * Set when the previous iteration's reply (the last of `originalMessages`)
+   * still has to be saved to this chat. Saving it here instead of in a step of
+   * its own halves the turn's durable steps and full event-log replays.
+   */
+  saveToChatId?: string;
 };
 
 export type RunAgentStepResult = {
   finishReason: string;
   /**
-   * The assembled assistant message captured from the stream's `onFinish`,
-   * cumulative across iterations via `originalMessages`. `undefined` if the
-   * stream finished without emitting one. Returned rather than persisted
-   * here — `runAgentWorkflow` persists it and charges credits from its
-   * metadata.
+   * The assistant message captured from the stream's `onFinish`, without the
+   * leading parts it shares with the last of `originalMessages`. `undefined`
+   * if the stream finished without emitting one. Returned rather than
+   * persisted here — `runAgentWorkflow` rebuilds the cumulative message with
+   * `restoreReusedParts`, has it saved and charges credits from its metadata.
    */
   responseMessage: UIMessage | undefined;
+  /** How many leading parts were left out of `responseMessage`; absent when none. */
+  reusedPartCount?: number;
   /**
    * Model-form messages this iteration produced (assistant turn + any tool
    * results). `runAgentWorkflow` appends these to `modelMessages` so the
@@ -89,7 +100,18 @@ export type RunAgentStepResult = {
   responseMessages: ModelMessage[];
   /** True when the user stopped the run; `runAgentWorkflow` skips billing + auto-commit on abort. */
   aborted: boolean;
+  /**
+   * Set when the previous reply was saved but the model was not called: the save
+   * was slow, or it is unknown whether the user stopped the run meanwhile.
+   * `runAgentWorkflow` repeats the iteration in a fresh step, without the save.
+   */
+  savedOnly?: boolean;
 };
+
+/** Saving for longer than this leaves the model call to a fresh step. */
+const SLOW_SAVE_MS = 10_000;
+/** Longest wait for the stop check that follows the save. */
+const STOP_CHECK_TIMEOUT_MS = 2_000;
 
 /**
  * ONE LLM call (plus that call's tool executions) in the chat workflow.
@@ -122,8 +144,26 @@ export async function runAgentStep(input: RunAgentStepInput): Promise<RunAgentSt
     hasSandboxState: Boolean(input.agentContext.sandbox?.state),
   });
 
-  // Source an abort signal for streamText by polling our own run.status.
+  // Save BEFORE the model call, never after it: a crash during the save then
+  // has no tool side effect behind it for the retry to repeat (chat#1918), and
+  // a repeated save writes the same row again. Never throws.
   const { workflowRunId } = getWorkflowMetadata();
+  const previousMessage = input.originalMessages.at(-1);
+  if (input.saveToChatId && previousMessage) {
+    const saveStartedAt = Date.now();
+    await persistAssistantMessage(input.saveToChatId, previousMessage);
+    const nothingNew = { responseMessage: undefined, responseMessages: [] };
+    const status = await readRunStatusWithin(workflowRunId, STOP_CHECK_TIMEOUT_MS);
+    // The user stopped the run during the save: call neither model nor tools.
+    if (status === "cancelled") return { ...nothingNew, finishReason: "stop", aborted: true };
+    // Leave the call to a fresh step if the status is unknown, because the runtime
+    // starts no step in a cancelled run. Also after a slow save, so the tools get a
+    // full time limit: a step killed after they ran would run them again.
+    if (status !== "running" || Date.now() - saveStartedAt > SLOW_SAVE_MS)
+      return { ...nothingNew, finishReason: "tool-calls", aborted: false, savedOnly: true };
+  }
+
+  // Source an abort signal for streamText by polling our own run.status.
   const cancelController = new AbortController();
   const poller = pollWorkflowCancellation(workflowRunId, cancelController);
 
@@ -179,7 +219,6 @@ export async function runAgentStep(input: RunAgentStepInput): Promise<RunAgentSt
   // `messageMetadata` emits {modelId, usage, cost} chunks the UI renders as
   // model/cost badges. Seeded from the in-progress assistant message so the
   // running totals span the whole turn rather than resetting each iteration.
-  const previousMessage = input.originalMessages.at(-1);
   const previousMetadata =
     previousMessage?.role === "assistant"
       ? (previousMessage.metadata as AgentMessageMetadata | undefined)
@@ -195,8 +234,8 @@ export async function runAgentStep(input: RunAgentStepInput): Promise<RunAgentSt
   // in-step persistence, and with one model call per step that fires once
   // anyway. The wrapper also has to be put in "persistence mode" separately
   // from the inner stream, and missing that silently dropped every tool call
-  // from the transcript (chat#1918). Persistence now lives in the workflow
-  // body via `persistAssistantMessageStep`.
+  // from the transcript (chat#1918). This call's reply is saved by the next
+  // iteration, or by the workflow body after the last one.
   // SDK onFinish may run while iterator cancellation unwinds. Keep a privacy
   // refusal authoritative even if cancellation replaces the thrown error.
   let outputRefusal: unknown;
@@ -277,7 +316,12 @@ export async function runAgentStep(input: RunAgentStepInput): Promise<RunAgentSt
     if (responseMessage) responseMessage = closeOpenToolCalls(responseMessage);
 
     console.log("[runAgentStep] aborted", { hasResponseMessage: !!responseMessage });
-    return { finishReason, responseMessage, responseMessages: [], aborted: true };
+    return {
+      finishReason,
+      ...omitReusedParts(responseMessage, previousMessage),
+      responseMessages: [],
+      aborted: true,
+    };
   } finally {
     poller.stop();
     cancelController.abort();
@@ -289,5 +333,10 @@ export async function runAgentStep(input: RunAgentStepInput): Promise<RunAgentSt
     hasResponseMessage: !!responseMessage,
     responseMessageCount: responseMessages.length,
   });
-  return { finishReason, responseMessage, responseMessages, aborted: false };
+  return {
+    finishReason,
+    ...omitReusedParts(responseMessage, previousMessage),
+    responseMessages,
+    aborted: false,
+  };
 }
