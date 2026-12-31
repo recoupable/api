@@ -8,6 +8,7 @@ import { resolveSelectedContext } from "./resolveSelectedContext";
 import { listOAuthWorkspaces } from "./listOAuthWorkspaces";
 import { createOAuthConsentTickets } from "./createOAuthConsentTickets";
 import { readOAuthConsentBody } from "./readOAuthConsentBody";
+import { getConsentDestination } from "./getConsentDestination";
 import { getOAuthConsentRequest } from "./getOAuthConsentRequest";
 import { setOAuthConsentCors } from "./setOAuthConsentCors";
 import { approveOAuthInteraction } from "./approveOAuthInteraction";
@@ -49,6 +50,16 @@ export function createOAuthConsentHandler(options: {
         destination.searchParams.set("interaction", uid);
         res.writeHead(303, { Location: destination.href });
         res.end();
+        return;
+      }
+      // Only expose the destination label for this browser-bound interaction.
+      // A dynamically registered client's display name is self-reported.
+      if (
+        req.method === "GET" &&
+        new URL(req.url ?? "", config.resource).search === "?display=destination" &&
+        !req.headers.authorization
+      ) {
+        reply(200, await getConsentDestination(details.params, provider));
         return;
       }
       const bearer = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? "");
