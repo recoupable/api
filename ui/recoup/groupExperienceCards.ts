@@ -1,7 +1,37 @@
 import features from "./features";
 
-/** Group rendered cards without replacing their buttons or dialog behavior. */
+/** Never move a card or reset scrollLeft during a native swipe or its momentum. */
+function observeTouchLoop(row: HTMLElement, wrap: () => void) {
+  if ("onscrollend" in window) {
+    row.addEventListener("scrollend", wrap);
+    return;
+  }
+  // Older webviews lack scrollend. A pause with a finger down is not a settled row.
+  let touching = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const settle = () => {
+    clearTimeout(timer);
+    if (!touching) timer = setTimeout(wrap, 160);
+  };
+  const release = () => {
+    touching = false;
+    settle();
+  };
+  row.addEventListener(
+    "touchstart",
+    () => {
+      touching = true;
+      clearTimeout(timer);
+    },
+    { passive: true },
+  );
+  row.addEventListener("touchend", release);
+  row.addEventListener("touchcancel", release);
+  row.addEventListener("scroll", settle, { passive: true });
+}
+
 let rowObservers: ResizeObserver[] = [];
+/** Group rendered cards without replacing their buttons or dialog behavior. */
 export function groupExperienceCards(container: HTMLElement) {
   rowObservers.forEach(observer => observer.disconnect());
   rowObservers = [];
@@ -13,6 +43,7 @@ export function groupExperienceCards(container: HTMLElement) {
   ];
   const buttons = [...container.querySelectorAll<HTMLElement>(".card")];
   if (!buttons.length) return;
+  const touch = matchMedia("(hover: none), (pointer: coarse)").matches;
   for (const [category, title] of sections) {
     const matching = buttons.filter(button =>
       features.some(feature => feature.id === button.dataset.id && feature.category === category),
@@ -38,12 +69,16 @@ export function groupExperienceCards(container: HTMLElement) {
       const children = [...row.children] as HTMLElement[];
       const nextStride = children[1].offsetLeft - children[0].offsetLeft;
       if (nextStride <= 0 || nextStride === stride) return;
-      const relativePosition = stride ? row.scrollLeft / stride : 1;
+      // A snapped row has one card before the viewport. Some engines already
+      // updated scrollLeft for the new width before ResizeObserver runs.
+      const relativePosition = stride && !touch ? row.scrollLeft / stride : 1;
       stride = nextStride;
       row.scrollLeft = stride * relativePosition;
       row.classList.add("has-more");
     };
     const wrapScroll = () => {
+      // Native re-snapping on rotation can fire scrollend before ResizeObserver.
+      if (touch) measureLoop();
       // Reordering offscreen nodes keeps their video decoder and listeners intact.
       if (!stride || row.scrollWidth - row.clientWidth < stride * 1.5) return;
       let position = row.scrollLeft;
@@ -101,7 +136,8 @@ export function groupExperienceCards(container: HTMLElement) {
       row.scrollLeft += event.key === "ArrowRight" ? stride : -stride;
       wrapScroll();
     });
-    row.addEventListener("scroll", wrapScroll, { passive: true });
+    if (touch) observeTouchLoop(row, wrapScroll);
+    else row.addEventListener("scroll", wrapScroll, { passive: true });
     const resizeObserver = new ResizeObserver(measureLoop);
     resizeObserver.observe(row);
     rowObservers.push(resizeObserver);

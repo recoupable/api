@@ -29,6 +29,7 @@ export function createExperienceHover(container: HTMLElement, openFeature: (id: 
   };
   const show = (card: HTMLElement) => {
     if (
+      !matchMedia("(hover: hover) and (pointer: fine)").matches ||
       card === current ||
       !card.isConnected ||
       container.querySelector(".dragging") ||
@@ -83,7 +84,7 @@ export function createExperienceHover(container: HTMLElement, openFeature: (id: 
     };
   };
   container.addEventListener("pointerover", event => {
-    if (event.pointerType !== "mouse" || !matchMedia("(hover: hover)").matches) return;
+    if (event.pointerType !== "mouse") return;
     const card = (event.target as HTMLElement).closest<HTMLElement>(".card");
     if (!card || card === current || card.contains(event.relatedTarget as Node | null)) return;
     cancelTimer();

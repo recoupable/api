@@ -23,6 +23,12 @@ const bridge = new AppBridge(
     hostContext: {
       theme: query.get("theme") === "dark" ? "dark" : "light",
       displayMode: "fullscreen",
+      ...(query.has("mobile")
+        ? {
+            platform: "mobile" as const,
+            safeAreaInsets: { top: 132, bottom: 96, left: 0, right: 0 },
+          }
+        : {}),
       toolInfo: {
         tool: {
           name: sidebar ? "open_recoup_workflows_sidebar" : "open_recoup_workflows",

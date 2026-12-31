@@ -180,46 +180,24 @@
   cursor: default;
 }
 .experience-row {
+  --card-ratio: 16 / 10;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: calc((100% - 48px) / 3);
+  grid-auto-columns: calc((100% - 48px) / 2.5);
   gap: 24px;
   overflow-x: auto;
-  scroll-snap-type: x proximity;
-  padding: 4px 4px 16px;
+  padding: 12px 4px 20px;
   margin: -4px;
-  scrollbar-width: thin;
-}
-.experience-row .card {
-  scroll-snap-align: start;
-  align-self: start;
-}
-@media (max-width: 900px) {
-  .experience-row {
-    grid-auto-columns: calc((100% - 24px) / 2);
-  }
-}
-@media (max-width: 600px) {
-  .experience-row {
-    grid-auto-columns: 82%;
-    gap: 16px;
-  }
-  .section-heading h3 {
-    font-size: 21px;
-  }
-}
-
-/* A partial next card and edge fade make horizontal browsing discoverable. */
-.experience-row {
-  grid-auto-columns: calc((100% - 72px) / 3.5);
   scrollbar-width: none;
   cursor: grab;
 }
 .experience-row::-webkit-scrollbar {
   display: none;
 }
-.experience-row.has-more {
-  mask-image: linear-gradient(to right, black 0%, black 88%, transparent 100%);
+@media (hover: hover) and (pointer: fine) {
+  .experience-row.has-more {
+    mask-image: linear-gradient(to right, black 0%, black 88%, transparent 100%);
+  }
 }
 .experience-row.dragging {
   cursor: grabbing;
@@ -229,34 +207,16 @@
 .experience-row.dragging .card {
   cursor: grabbing;
 }
-@media (max-width: 900px) {
-  .experience-row {
-    grid-auto-columns: calc((100% - 48px) / 2.5);
-  }
-}
-@media (max-width: 600px) {
-  .experience-row {
-    grid-auto-columns: 72%;
-  }
-}
-
-/* Free scrolling avoids snap animation across the invisible loop boundary. */
-.experience-row {
-  scroll-snap-type: none;
-}
 
 /* Artwork-led cards with details revealed on hover or keyboard focus. */
 :root {
   --experience-overlay: rgba(0, 0, 0, 0.84);
   --experience-on-art: #fff;
 }
-.experience-row {
-  grid-auto-columns: calc((100% - 48px) / 2.5);
-  padding-block: 12px 20px;
-}
 .experience-row .card {
   position: relative;
-  aspect-ratio: 16 / 10;
+  align-self: start;
+  aspect-ratio: var(--card-ratio);
   overflow: hidden;
   border-radius: 16px;
   isolation: isolate;
@@ -323,26 +283,6 @@
   margin-top: 12px;
   font-weight: 600;
 }
-@media (hover: hover) {
-  .experience-row .card:hover {
-    transform: scale(1.025);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-  }
-  .experience-row .card:hover .card-title {
-    transform: translateY(-90px);
-  }
-  .experience-row .card:hover .card-description {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.experience-row .card:focus-visible .card-title {
-  transform: translateY(-90px);
-}
-.experience-row .card:focus-visible .card-description {
-  opacity: 1;
-  transform: translateY(0);
-}
 @media (max-width: 900px) {
   .experience-row {
     grid-auto-columns: calc((100% - 24px) / 1.5);
@@ -350,10 +290,12 @@
 }
 @media (max-width: 600px) {
   .experience-row {
+    --card-ratio: 4 / 3;
     grid-auto-columns: 86%;
+    gap: 16px;
   }
-  .experience-row .card {
-    aspect-ratio: 4 / 3;
+  .section-heading h3 {
+    font-size: 21px;
   }
   .experience-row .card-title,
   .experience-row .card-description {
@@ -362,11 +304,50 @@
     bottom: 20px;
   }
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
+  .experience-row {
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 4px;
+    overscroll-behavior-x: contain;
+  }
+  .experience-row .card {
+    --card-padding: clamp(16px, 5vw, 20px);
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    align-items: end;
+    align-self: stretch;
+    gap: 12px;
+    aspect-ratio: auto;
+  }
+  /* Span both text rows so the artwork sets the minimum height and longer copy can grow. */
+  .experience-row .card .media {
+    position: relative;
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: stretch;
+    aspect-ratio: var(--card-ratio);
+  }
+  .experience-row .card::after {
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.65) 55%, var(--experience-overlay));
+  }
+  .experience-row .card .art {
+    display: none;
+  }
   .experience-row .card-title {
-    transform: translateY(-90px);
+    grid-area: 1 / 1;
+    margin: var(--card-padding) var(--card-padding) 0;
+    font-size: clamp(20px, 6vw, 24px);
   }
   .experience-row .card-description {
+    grid-area: 2 / 1;
+    margin: 0 var(--card-padding) var(--card-padding);
+  }
+  .experience-row .card-title,
+  .experience-row .card-description {
+    position: relative;
+    inset: auto;
     opacity: 1;
     transform: none;
   }
@@ -380,24 +361,6 @@
 }
 
 /* Floating expansion: thumbnail above, information panel below. */
-@media (hover: hover) {
-  .experience-row .card:hover {
-    transform: none;
-    box-shadow: none;
-  }
-  .experience-row .card:hover .card-title {
-    transform: none;
-  }
-  .experience-row .card:hover .card-description {
-    opacity: 0;
-  }
-}
-.experience-row .card:focus-visible .card-title {
-  transform: none;
-}
-.experience-row .card:focus-visible .card-description {
-  opacity: 0;
-}
 .experience-hover {
   position: fixed;
   z-index: 50;
@@ -470,7 +433,7 @@
 .connection.handoff-active {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(16px + var(--safe-bottom));
   z-index: 60;
   width: max-content;
   max-width: min(360px, calc(100% - 32px));

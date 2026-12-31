@@ -32,9 +32,25 @@ header button {
   border-radius: 999px;
   font-size: 12px;
 }
+/* A fullscreen host can overlay its navigation even when the iframe reports no notch. */
+:root[data-platform="mobile"] {
+  --mobile-header: 6.75rem;
+}
+@media (max-width: 640px) and (hover: none) {
+  :root:not([data-platform="desktop"]) {
+    --mobile-header: 6.75rem;
+  }
+}
+:root:is([data-display-mode="inline"], [data-display-mode="pip"]) {
+  --mobile-header: 0px;
+}
+:root {
+  --safe-top: max(var(--host-top, 0px), env(safe-area-inset-top, 0px), var(--mobile-header, 0px));
+  --safe-bottom: max(var(--host-bottom, 0px), env(safe-area-inset-bottom, 0px));
+}
 main {
   max-width: 1320px;
-  padding: 44px 5% 32px;
+  padding: max(44px, var(--safe-top)) 5% calc(32px + var(--safe-bottom));
   margin: auto;
 }
 .eyebrow {

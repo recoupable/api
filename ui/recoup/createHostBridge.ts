@@ -10,6 +10,11 @@ export function createHostBridge(status: HTMLElement) {
     const context = app.getHostContext();
     if (context?.theme) applyDocumentTheme(context.theme);
     if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables);
+    const root = document.documentElement;
+    root.dataset.platform = context?.platform ?? "";
+    root.dataset.displayMode = context?.displayMode ?? "";
+    root.style.setProperty("--host-top", `${context?.safeAreaInsets?.top ?? 0}px`);
+    root.style.setProperty("--host-bottom", `${context?.safeAreaInsets?.bottom ?? 0}px`);
   }
   app.ontoolresult = result => {
     const target = result.structuredContent?.messageTarget;

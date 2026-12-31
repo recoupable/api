@@ -18,7 +18,7 @@
 }
 @media (max-width: 640px) {
   main {
-    padding-top: 28px;
+    padding-top: max(28px, var(--safe-top));
   }
   .hero {
     display: block;
@@ -26,6 +26,7 @@
   }
   .hero h1 {
     font-size: clamp(38px, 9vw, 52px);
+    text-wrap: balance;
   }
   .hero-description {
     font-size: 16px;
