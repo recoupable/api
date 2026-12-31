@@ -7,8 +7,13 @@ on:
     branches: [main, test]
 
 jobs:
-  test:
+  unit:
+    name: unit (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - name: Checkout code
@@ -28,33 +33,61 @@ jobs:
         run: pnpm install
 
       - name: Run tests
-        run: pnpm test
-
-      - name: Check disabled chat fence foundation and compiled offline workflow
-        run: pnpm test:chat-fence-foundation
-
-      - name: Check actual internal fenced workflow with offline effect seams
-        run: pnpm test:chat-fence-workflow
-
-      - name: Check unwired pack scheduler replay with offline effects
-        run: pnpm test:pack-scheduler-workflow
-
-      - name: Check unwired pack foundation with offline durable ports
-        run: pnpm test:pack-foundation-workflow
-
-      - name: Check unwired pack admission wait and restart
-        run: pnpm test:pack-admission-workflow
-
-      - name: Check actual unwired pack foundation port compilation
         run: |
-          PACK_FOUNDATION_PORTS_COMPILE_OUTPUT=./pack-foundation-ports-compile.json node scripts/pack-foundation-durable-ports-compile.mjs
-          test -s pack-foundation-ports-compile.json
+          pnpm build:extension
+          pnpm exec vitest run --shard=${{ matrix.shard }}/3
 
-      - name: Check production TypeScript configuration
-        run: pnpm exec tsc --noEmit --project tsconfig.build.json
+  offline-workflows:
+    name: offline-workflows (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: chat-and-pack
+            run: |
+              pnpm test:chat-fence-foundation
+              pnpm test:chat-fence-workflow
+              pnpm test:pack-scheduler-workflow
+              pnpm test:pack-foundation-workflow
+          - name: admission-and-types
+            run: |
+              pnpm test:pack-admission-workflow
+              PACK_FOUNDATION_PORTS_COMPILE_OUTPUT=./pack-foundation-ports-compile.json node scripts/pack-foundation-durable-ports-compile.mjs
+              test -s pack-foundation-ports-compile.json
+              pnpm build:extension
+              pnpm exec tsc --noEmit --project tsconfig.build.json
+              pnpm typecheck:response-contracts
+              pnpm typecheck:release-format
 
-      - name: Check response contract types
-        run: pnpm typecheck:response-contracts
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-      - name: Check release format contract types
-        run: pnpm typecheck:release-format
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Run checks
+        run: ${{ matrix.run }}
+
+  # Branch protection requires a check named "test"; it passes only when every job above passes.
+  test:
+    needs: [unit, offline-workflows]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to pass
+        env:
+          UNIT: ${{ needs.unit.result }}
+          OFFLINE: ${{ needs.offline-workflows.result }}
+        run: test "$UNIT" = success && test "$OFFLINE" = success
