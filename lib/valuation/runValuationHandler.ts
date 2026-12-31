@@ -21,6 +21,7 @@ import { attachCanonicalArtistToAccount } from "@/lib/catalog/attachCanonicalArt
 import { resolveOrCreateArtist } from "@/lib/artists/resolveOrCreateArtist";
 import { validateRunValuationRequest } from "./validateRunValuationRequest";
 import { extractValuationAlbums } from "./extractValuationAlbums";
+import { isCaptureClaimed } from "./isCaptureClaimed";
 import { waitForSnapshotMeasurements } from "./waitForSnapshotMeasurements";
 import { enrichSearchedArtistProfile } from "./enrichSearchedArtistProfile";
 
@@ -90,10 +91,15 @@ export async function runValuationHandler(request: NextRequest): Promise<NextRes
       },
     });
     if ("error" in job) return errorResponse(job.error, job.status);
-    const snapshotId = (job.data as { id: string }).id;
+    const { id: snapshotId, state } = job.data as { id: string; state?: string };
 
-    // 3. Wait (bounded) for the capture to land.
-    const measured = await waitForSnapshotMeasurements(snapshotId);
+    // 3. Wait (bounded) for the capture to land. A reused capture that is
+    //    finished and claimed has nothing left to wait for. A finished but
+    //    unclaimed one keeps the wait: the request that started it may be about
+    //    to create the catalog, and overtaking it would create a second one.
+    const measured = await waitForSnapshotMeasurements(snapshotId, {
+      captureDone: state === "done" && (await isCaptureClaimed(snapshotId)),
+    });
     if (!measured) {
       return errorResponse("The measurement didn't complete in time; retry shortly", 504);
     }

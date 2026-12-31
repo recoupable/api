@@ -2,7 +2,7 @@ import { sleep } from "workflow";
 import { clearLifecycleRunIdIfOwned } from "@/app/workflows/clearLifecycleRunIdIfOwned";
 import { computeLifecycleWakeDecision } from "@/app/workflows/computeLifecycleWakeDecision";
 import { runLifecycleEvaluation } from "@/app/workflows/runLifecycleEvaluation";
-import { SANDBOX_LIFECYCLE_MIN_SLEEP_MS } from "@/lib/sandbox/sandboxLifecycleConfig";
+import { computeLifecycleSleepUntilMs } from "@/lib/sandbox/computeLifecycleSleepUntilMs";
 import type { SandboxLifecycleReason } from "@/lib/sandbox/sandboxLifecycleTypes";
 
 /**
@@ -20,6 +20,8 @@ export async function sandboxLifecycleWorkflow(
 ) {
   "use workflow";
 
+  let turnWasActive = false;
+
   while (true) {
     const decision = await computeLifecycleWakeDecision(sessionId, runId);
     if (!decision.shouldContinue || decision.wakeAtMs === undefined) {
@@ -27,15 +29,21 @@ export async function sandboxLifecycleWorkflow(
       return { skipped: true, reason: decision.reason ?? "no-decision" };
     }
 
-    const wakeAtMs = Math.max(decision.wakeAtMs, Date.now() + SANDBOX_LIFECYCLE_MIN_SLEEP_MS);
-    await sleep(new Date(wakeAtMs));
+    const sleepUntilMs = computeLifecycleSleepUntilMs({
+      nowMs: Date.now(),
+      wakeAtMs: decision.wakeAtMs,
+      expiryDueAtMs: decision.expiryDueAtMs,
+      turnWasActive,
+    });
+    await sleep(new Date(sleepUntilMs));
 
-    const evaluation = await runLifecycleEvaluation(sessionId, reason);
+    const evaluation = await runLifecycleEvaluation(sessionId, reason, runId);
 
     if (
       evaluation.action === "skipped" &&
       (evaluation.reason === "not-due-yet" || evaluation.reason === "active-workflow")
     ) {
+      turnWasActive = evaluation.reason === "active-workflow";
       continue;
     }
 

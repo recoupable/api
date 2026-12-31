@@ -2,16 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { pollWorkflowCancellation } from "../pollWorkflowCancellation";
 
 const { statusMock } = vi.hoisted(() => ({
-  statusMock: vi.fn<() => Promise<string>>(),
+  statusMock: vi.fn<(runId: string) => Promise<string>>(),
 }));
 
-vi.mock("workflow/api", () => ({
-  getRun: vi.fn(() => ({
-    get status() {
-      return statusMock();
-    },
-  })),
-}));
+vi.mock("@/lib/chat/getWorkflowRunStatus", () => ({ getWorkflowRunStatus: statusMock }));
 
 describe("pollWorkflowCancellation", () => {
   beforeEach(() => {
@@ -31,6 +25,7 @@ describe("pollWorkflowCancellation", () => {
 
     expect(controller.signal.aborted).toBe(true);
     expect(statusMock).toHaveBeenCalledTimes(3);
+    expect(statusMock).toHaveBeenCalledWith("run-1");
   });
 
   it("exits cleanly when stop() is invoked before cancellation", async () => {

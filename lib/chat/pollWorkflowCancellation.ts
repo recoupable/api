@@ -1,8 +1,8 @@
-import { getRun } from "workflow/api";
+import { getWorkflowRunStatus } from "@/lib/chat/getWorkflowRunStatus";
 
 // 150ms bounds how quickly the in-flight model call is aborted after the run
 // is cancelled (matches open-agents' stop monitor). Lower = snappier Stop and
-// fewer wasted tokens, at the cost of more `getRun().status` polls per turn.
+// fewer wasted tokens, at the cost of more status polls per turn.
 export const DEFAULT_CANCELLATION_POLL_INTERVAL_MS = 150;
 
 export type CancellationPoller = {
@@ -10,7 +10,7 @@ export type CancellationPoller = {
   done: Promise<void>;
 };
 
-/** Aborts `controller` when `getRun(workflowRunId).status` flips to "cancelled". */
+/** Aborts `controller` when the run's status flips to "cancelled". */
 export function pollWorkflowCancellation(
   workflowRunId: string,
   controller: AbortController,
@@ -20,7 +20,7 @@ export function pollWorkflowCancellation(
   const done = (async () => {
     while (!stopped && !controller.signal.aborted) {
       try {
-        if ((await getRun(workflowRunId).status) === "cancelled") {
+        if ((await getWorkflowRunStatus(workflowRunId)) === "cancelled") {
           controller.abort();
           return;
         }

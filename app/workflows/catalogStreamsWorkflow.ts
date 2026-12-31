@@ -2,6 +2,7 @@ import { prepareCatalogStreamRunStep } from "./prepareCatalogStreamRunStep";
 import { fetchCatalogStreamTrackStep } from "./fetchCatalogStreamTrackStep";
 import { writeCatalogStreamTrackStep } from "./writeCatalogStreamTrackStep";
 import { markCatalogStreamRunStep } from "./markCatalogStreamRunStep";
+import { classifyCatalogStreamFailure } from "./classifyCatalogStreamFailure";
 
 /** Durable daily catalog collection. Fetch failures are isolated; persistence failures fail the run. */
 export async function catalogStreamsWorkflow(runId: string) {
@@ -9,27 +10,22 @@ export async function catalogStreamsWorkflow(runId: string) {
   try {
     const page = await prepareCatalogStreamRunStep(runId);
     let incomplete = false;
+    let failedFetches = 0;
     for (const song of page.songs) {
       let result: Awaited<ReturnType<typeof fetchCatalogStreamTrackStep>> | { state: "failed" };
       try {
         result = await fetchCatalogStreamTrackStep(runId, song.isrc);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "";
-        if (
-          message === "Catalog stream run revoked" ||
-          message === "Recording removed from catalog"
-        ) {
+        const failure = classifyCatalogStreamFailure(error);
+        if (failure === "cancelled") {
           await markCatalogStreamRunStep(runId, "cancelled");
           return;
         }
-        if (
-          message === "Luminate is not configured" ||
-          /^Luminate authentication unavailable \(HTTP \d+\)$/.test(message) ||
-          /^Luminate recording unavailable \(HTTP (401|403)\)$/.test(message)
-        ) {
-          await markCatalogStreamRunStep(runId, "failed", "provider_authentication_failed");
+        if (failure === "provider_authentication_failed") {
+          await markCatalogStreamRunStep(runId, "failed", failure);
           return;
         }
+        failedFetches++;
         result = { state: "failed" };
       }
       incomplete ||= result.state !== "complete";
@@ -38,16 +34,17 @@ export async function catalogStreamsWorkflow(runId: string) {
         return;
       }
     }
+    if (failedFetches > 0 && failedFetches === page.songs.length) {
+      await markCatalogStreamRunStep(runId, "failed", "collection_failed_or_revoked");
+      return;
+    }
     await markCatalogStreamRunStep(runId, incomplete ? "partial" : "complete");
   } catch (error) {
-    console.error("[catalogStreamsWorkflow] collection failed", { runId });
-    if (
-      error instanceof Error &&
-      ["Catalog stream run revoked", "Recording removed from catalog"].includes(error.message)
-    ) {
+    if (classifyCatalogStreamFailure(error) === "cancelled") {
       await markCatalogStreamRunStep(runId, "cancelled");
       return;
     }
+    console.error("[catalogStreamsWorkflow] collection failed", { runId });
     await markCatalogStreamRunStep(runId, "failed", "collection_failed_or_revoked");
   }
 }

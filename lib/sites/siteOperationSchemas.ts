@@ -5,7 +5,18 @@ import { siteInputSchema } from "./schema";
 const id = z.string().uuid();
 const revision = z.number().int().nonnegative();
 export const siteOperationSchemas = {
-  list: z.object({ organizationId: id.nullable().optional(), artistId: id.optional() }).strict(),
+  list: z
+    .object({
+      organizationId: id.nullable().optional(),
+      artistId: id.optional(),
+      view: z
+        .literal("summary")
+        .optional()
+        .describe(
+          "Omit for full sites. summary returns only what a list shows, without page code.",
+        ),
+    })
+    .strict(),
   get: z.object({ id }).strict(),
   signups: z.object({ id }).strict(),
   create: siteInputSchema,

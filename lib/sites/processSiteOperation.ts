@@ -14,6 +14,7 @@ import { SiteError } from "./SiteError";
 import { checkAccountArtistAccess } from "@/lib/artists/checkAccountArtistAccess";
 import { selectSite } from "@/lib/supabase/sites/selectSite";
 import { selectSites } from "@/lib/supabase/sites/selectSites";
+import { selectSiteSummaries } from "@/lib/supabase/sites/selectSiteSummaries";
 import { selectSignups } from "@/lib/supabase/sites/selectSignups";
 import { insertSite } from "@/lib/supabase/sites/insertSite";
 import { updateSite } from "@/lib/supabase/sites/updateSite";
@@ -32,7 +33,8 @@ export async function processSiteOperation(
   if (operation === "list") {
     const input = siteOperationSchemas.list.parse(raw);
     const owner = await authorizeSiteWorkspace(accountId, input.organizationId);
-    return { sites: await selectSites(owner, input.artistId) };
+    const select = input.view === "summary" ? selectSiteSummaries : selectSites;
+    return { sites: await select(owner, input.artistId) };
   }
   if (operation === "create") {
     const input = siteOperationSchemas.create.parse(raw);

@@ -4,6 +4,7 @@ import { getCorsHeaders } from "@/lib/networking/getCorsHeaders";
 export const maxDuration = 300;
 /**
  * List sites in the authenticated workspace.
+ * `?view=summary` returns only what a list shows; without it each site includes its page code.
  *
  * @param request - Request or route context.
  * @returns HTTP response.

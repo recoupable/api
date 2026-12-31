@@ -128,6 +128,15 @@ export type Site = {
   created_at: string;
   updated_at: string;
 };
+/** One card in a list of sites: the parts of a Site a list shows, without page code. */
+export type SiteSummary = Pick<Site, "id" | "name" | "updated_at"> & {
+  /** The first image only. */
+  assets: Pick<SiteAsset, "url" | "type">[];
+  draft: {
+    design: Record<"background" | "foreground" | "headline", string | null>;
+  } | null;
+  published: boolean;
+};
 
 export const playerThemeSchema = z.object({
   background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
