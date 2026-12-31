@@ -59,13 +59,13 @@ beforeEach(() => {
   m.access.mockResolvedValue(true);
   m.signedIn.mockReturnValue(true);
 });
-/** Lists over one transport; null when refused. */
+/** Lists over one transport. A refusal gives the HTTP status, or "error" over MCP. */
 async function list(transport: string, args: Record<string, string>) {
   if (transport === "HTTP") {
     const response = await get(`?${new URLSearchParams(args)}`);
-    return response.status === 200 ? response.text() : null;
+    return response.status === 200 ? response.text() : response.status;
   }
-  let text: string | null = null;
+  let text = "error";
   await withMcp(async client => {
     const result = await client.callTool({ name: "list_sites", arguments: args });
     if (!result.isError) [{ text }] = result.content as { text: string }[];
@@ -84,16 +84,19 @@ describe.each(["HTTP", "MCP"])("%s", transport => {
     expect(m.short).toHaveBeenCalledExactlyOnceWith(org, artist);
     expect(m.full).not.toHaveBeenCalled();
   });
+  const refused = (status: number) => (transport === "HTTP" ? status : "error");
   it.each([{}, { view: "summary" }])("refuses the same callers with %o", async view => {
     m.access.mockResolvedValue(false);
-    expect(await list(transport, { ...view, organizationId: org })).toBeNull();
+    expect(await list(transport, { ...view, organizationId: org })).toBe(refused(403));
     m.signedIn.mockReturnValue(false);
-    expect(await list(transport, view)).toBeNull();
+    expect(await list(transport, view)).toBe(refused(401));
     expect(m.full).not.toHaveBeenCalled();
     expect(m.short).not.toHaveBeenCalled();
   });
   it.each([{ view: "" }, { view: "full" }, { views: "summary" }])("rejects %o", async args => {
-    expect(await list(transport, args)).toBeNull();
+    expect(await list(transport, args)).toBe(refused(400));
+    expect(m.full).not.toHaveBeenCalled();
+    expect(m.short).not.toHaveBeenCalled();
   });
 });
 it("opens a listed site with its full draft and published copies", async () => {

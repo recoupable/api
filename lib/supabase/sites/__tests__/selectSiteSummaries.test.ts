@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { selectSites } from "../selectSites";
 import { selectSiteSummaries } from "../selectSiteSummaries";
 const m = vi.hoisted(() => {
   const q: Record<string, unknown> & { result: unknown } = { result: undefined };
@@ -35,13 +36,20 @@ it("never asks the database for page code", async () => {
     "headline:draft->design->headline",
   ]);
 });
-it("keeps the full list's workspace scope, order, limit and artist filter", async () => {
-  await selectSiteSummaries("owner");
-  expect(m.eq).toHaveBeenCalledExactlyOnceWith("owner_id", "owner");
-  expect(m.order).toHaveBeenCalledWith("updated_at", { ascending: false });
-  expect(m.limit).toHaveBeenCalledWith(100);
-  await selectSiteSummaries("owner", "artist");
-  expect(m.eq).toHaveBeenLastCalledWith("artist_id", "artist");
+it.each([selectSites, selectSiteSummaries])(
+  "%o keeps the workspace scope, order, limit and artist filter",
+  async select => {
+    await select("owner");
+    expect(m.eq).toHaveBeenCalledExactlyOnceWith("owner_id", "owner");
+    expect(m.order).toHaveBeenCalledWith("updated_at", { ascending: false });
+    expect(m.limit).toHaveBeenCalledWith(100);
+    await select("owner", "artist");
+    expect(m.eq).toHaveBeenLastCalledWith("artist_id", "artist");
+  },
+);
+it("still reads whole rows for the full list", async () => {
+  expect(await selectSites("owner")).toEqual([row]);
+  expect(m.select).toHaveBeenCalledExactlyOnceWith("*");
 });
 it("returns the card fields with the first image only", async () => {
   m.result = {

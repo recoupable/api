@@ -1,22 +1,16 @@
-import { siteTable } from "./siteTable";
+import { selectSiteRows } from "./selectSiteRows";
 import type { Site, SiteSummary } from "@/lib/sites/schema";
 // Stated here because inferring JSON paths through SiteSnapshot is too deep for TypeScript.
 type Row = Pick<Site, "id" | "name" | "assets" | "published_at" | "updated_at"> &
   NonNullable<SiteSummary["draft"]>["design"];
 /** Same sites and order as selectSites, without reading page code out of the database. */
 export async function selectSiteSummaries(ownerId: string, artistId?: string) {
-  let query = siteTable()
-    .select<
-      string,
-      Row
-    >("id,name,assets,published_at,updated_at,background:draft->design->background,foreground:draft->design->foreground,headline:draft->design->headline")
-    .eq("owner_id", ownerId)
-    .order("updated_at", { ascending: false })
-    .limit(100);
-  if (artistId) query = query.eq("artist_id", artistId);
-  const { data, error } = await query;
-  if (error) throw new Error("Could not load sites. Check the Sites database migration.");
-  return data.map((site): SiteSummary => {
+  const rows = await selectSiteRows<Row>(
+    "id,name,assets,published_at,updated_at,background:draft->design->background,foreground:draft->design->foreground,headline:draft->design->headline",
+    ownerId,
+    artistId,
+  );
+  return rows.map((site): SiteSummary => {
     const { background, foreground, headline } = site;
     const image = site.assets.find(asset => asset.type === "image");
     return {
